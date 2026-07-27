@@ -58,14 +58,35 @@ struct MacMonitorApp: App {
     @NSApplicationDelegateAdaptor(AppDelegate.self) private var appDelegate
     @StateObject private var monitor = SystemMonitor()
 
+    @MainActor
+    static func labelImage(cpu: String, ram: String) -> NSImage {
+        let content = HStack(spacing: 8) {
+            HStack(spacing: 3) {
+                Image(systemName: "cpu")
+                Text(cpu)
+            }
+            HStack(spacing: 3) {
+                Image(systemName: "memorychip")
+                Text(ram)
+            }
+        }
+        .font(.system(size: 12, design: .monospaced))
+        .foregroundStyle(.black)  // template images only use the alpha channel
+
+        let renderer = ImageRenderer(content: content)
+        renderer.scale = 2
+        let image = renderer.nsImage ?? NSImage()
+        image.isTemplate = true  // recolors for light/dark menu bar
+        return image
+    }
+
     var body: some Scene {
         MenuBarExtra {
             ContentView(monitor: monitor)
         } label: {
-            // A single Text with inline symbols — MenuBarExtra labels don't
-            // reliably render multiple sibling Image views.
-            Text("\(Image(systemName: "cpu")) \(monitor.cpuPercentText)  \(Image(systemName: "memorychip")) \(monitor.ramPercentText)")
-                .font(.system(size: 12, design: .monospaced))
+            // MenuBarExtra labels won't draw SF Symbols mixed into Text, so
+            // pre-render the whole label to a template image.
+            Image(nsImage: Self.labelImage(cpu: monitor.cpuPercentText, ram: monitor.ramPercentText))
         }
         .menuBarExtraStyle(.window)
     }

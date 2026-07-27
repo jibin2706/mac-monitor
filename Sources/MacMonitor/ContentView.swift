@@ -215,7 +215,6 @@ private struct GroupRow: View {
     let isExpanded: Bool
     let monitor: SystemMonitor
     let toggle: () -> Void
-    @State private var hovering = false
 
     var body: some View {
         Button(action: { if group.members.count > 1 { toggle() } }) {
@@ -239,9 +238,6 @@ private struct GroupRow: View {
                         .foregroundStyle(.secondary)
                 }
                 Spacer(minLength: 4)
-                KillButton(visible: hovering, help: "Quit \(group.name)") {
-                    kill(pids: [group.key], signal: SIGTERM, thenRefresh: monitor)
-                }
                 Text(String(format: "%.1f%%", group.cpu))
                     .font(.system(size: 11, design: .monospaced))
                     .foregroundStyle(highlight == .cpu ? .primary : .secondary)
@@ -256,7 +252,6 @@ private struct GroupRow: View {
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
-        .onHover { hovering = $0 }
         .contextMenu {
             Button("Quit \(group.name)") {
                 kill(pids: [group.key], signal: SIGTERM, thenRefresh: monitor)
@@ -273,7 +268,6 @@ private struct ProcessRow: View {
     let highlight: SortKey
     let indented: Bool
     let monitor: SystemMonitor
-    @State private var hovering = false
 
     var body: some View {
         HStack(spacing: 8) {
@@ -289,9 +283,6 @@ private struct ProcessRow: View {
                 .font(.system(size: 9.5, design: .monospaced))
                 .foregroundStyle(.tertiary)
             Spacer(minLength: 4)
-            KillButton(visible: hovering, help: "Quit \(proc.name) (pid \(proc.pid))") {
-                kill(pids: [proc.pid], signal: SIGTERM, thenRefresh: monitor)
-            }
             Text(String(format: "%.1f%%", proc.cpu))
                 .font(.system(size: 11, design: .monospaced))
                 .foregroundStyle(.secondary)
@@ -305,7 +296,6 @@ private struct ProcessRow: View {
         .padding(.horizontal, 12)
         .padding(.vertical, 4)
         .contentShape(Rectangle())
-        .onHover { hovering = $0 }
         .contextMenu {
             Button("Quit (SIGTERM)") {
                 kill(pids: [proc.pid], signal: SIGTERM, thenRefresh: monitor)
@@ -314,24 +304,5 @@ private struct ProcessRow: View {
                 kill(pids: [proc.pid], signal: SIGKILL, thenRefresh: monitor)
             }
         }
-    }
-}
-
-/// Hover-revealed ✕ that sends SIGTERM; right-click the row for force kill.
-private struct KillButton: View {
-    let visible: Bool
-    let help: String
-    let action: () -> Void
-
-    var body: some View {
-        Button(action: action) {
-            Image(systemName: "xmark.circle.fill")
-                .font(.system(size: 11))
-                .foregroundStyle(.red.opacity(0.8))
-        }
-        .buttonStyle(.plain)
-        .help(help)
-        .opacity(visible ? 1 : 0)
-        .frame(width: 14)
     }
 }

@@ -15,9 +15,9 @@ compressed). Click it for:
 - Process list sortable by CPU or Memory, with a filter box
   - Grouping uses the same "responsible process" relationship Activity
     Monitor uses (via `responsibility_get_pid_responsible_for_pid`)
-- Kill processes: hover a row and click the red ✕ (SIGTERM), or right-click
-  for Quit / Force Kill (SIGKILL); on a group row this targets the whole app.
-  Killing other users' processes fails silently (needs privileges)
+- Kill processes: right-click a row for Quit (SIGTERM) / Force Kill (SIGKILL);
+  on a group row this targets the whole app. Killing other users' processes
+  fails silently (needs privileges)
   - CPU % is percent of total machine capacity over the 5s sample window
     (100% = every core busy), so per-process figures sum to the header gauge —
     unlike `top`/Activity Monitor, where 100% means one core
