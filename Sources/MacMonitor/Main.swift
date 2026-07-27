@@ -100,8 +100,37 @@ struct MacMonitorApp: App {
 }
 
 final class AppDelegate: NSObject, NSApplicationDelegate {
+    private var sigusr1Source: DispatchSourceSignal?
+
     func applicationDidFinishLaunching(_ notification: Notification) {
         // Menu-bar-only: no Dock icon, no app switcher entry.
         NSApp.setActivationPolicy(.accessory)
+
+        // Debug hook: `kill -USR1 <pid>` toggles the popover, e.g. for
+        // taking screenshots without accessibility permissions.
+        signal(SIGUSR1, SIG_IGN)
+        let source = DispatchSource.makeSignalSource(signal: SIGUSR1, queue: .main)
+        source.setEventHandler { Self.togglePopover() }
+        source.resume()
+        sigusr1Source = source
+    }
+
+    /// MenuBarExtra has no public "open" API; click our own status item.
+    private static func togglePopover() {
+        for window in NSApp.windows where window.className.contains("NSStatusBarWindow") {
+            if let button = findStatusButton(in: window.contentView) {
+                button.performClick(nil)
+                return
+            }
+        }
+    }
+
+    private static func findStatusButton(in view: NSView?) -> NSStatusBarButton? {
+        guard let view else { return nil }
+        if let button = view as? NSStatusBarButton { return button }
+        for sub in view.subviews {
+            if let button = findStatusButton(in: sub) { return button }
+        }
+        return nil
     }
 }

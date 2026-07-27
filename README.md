@@ -1,30 +1,43 @@
 # MacMonitor
 
-A minimal macOS menu bar monitor: CPU usage and available RAM at a glance,
-with a process list that works both ways — **grouped by app** (Chrome's 40+
-helpers roll up into one row so you can see what's really eating resources)
-or **flat per-process** via the Group checkbox. Grouped rows expand to show
-their member processes.
+A tiny macOS menu bar monitor: CPU and RAM at a glance, and a process list
+you can actually read. Built because Activity Monitor answers "what's slow?"
+with too many clicks.
 
-The menu bar shows `CPU 12% · RAM 68%` (RAM % is used memory: app + wired +
-compressed). Click it for:
+<img src="docs/menubar.png" alt="Menu bar" width="110">
 
-- CPU gauge (total / user / system)
-- Memory gauge using Activity Monitor's definition of "used"
-  (app memory + wired + compressed), so *available* matches what you'd expect
-- Process list sortable by CPU or Memory, with a filter box
-  - Grouping uses the same "responsible process" relationship Activity
-    Monitor uses (via `responsibility_get_pid_responsible_for_pid`)
-- Kill processes: right-click a row for Quit (SIGTERM) / Force Kill (SIGKILL);
-  on a group row this targets the whole app. Killing other users' processes
-  fails silently (needs privileges)
-  - CPU % is percent of total machine capacity over the 5s sample window
-    (100% = every core busy), so per-process figures sum to the header gauge —
-    unlike `top`/Activity Monitor, where 100% means one core
-  - Memory is physical footprint (same as Activity Monitor's Memory column)
-  - Processes owned by other users (root daemons) appear by name with blank
-    stats — reading their counters needs privileges an unsandboxed user app
-    doesn't have
+The menu bar shows live CPU % and RAM used % (RAM = app + wired + compressed
+memory, Activity Monitor's definition). Click it for the details:
+
+<img src="docs/popover.png" alt="Popover" width="390">
+
+## Features
+
+- **CPU gauge** — total, with user/system split
+- **Memory gauge** — used (GB and %), available, and a breakdown line:
+  app · wired · compressed · free
+- **Process list, grouped by app** — all of Chrome's helpers roll up into
+  one row with total CPU/memory and a count badge; click to expand the
+  members. Uncheck *Group* for a flat per-process view
+- **Sort by CPU or Memory, filter by name**
+- **Kill from the list** — right-click a row: Quit (SIGTERM) or Force Kill
+  (SIGKILL); on a group row it targets the whole app
+- **Real app icons** on every row, resolved from the process's .app bundle
+- **Lean** — ~0.2% CPU and ~16 MB RAM while idle; the expensive per-process
+  sampling only runs while the popover is open. Refreshes every 5 s
+
+## Reading the numbers
+
+- CPU % is percent of **total machine capacity** (100% = every core busy),
+  so per-process figures sum to the header gauge — unlike `top`/Activity
+  Monitor, where 100% means one core
+- Per-process memory is physical footprint, matching Activity Monitor's
+  Memory column
+- Grouping uses the same "responsible process" relationship Activity Monitor
+  uses (`responsibility_get_pid_responsible_for_pid`)
+- Processes owned by other users (root daemons) are listed by name with
+  blank stats — reading their counters needs privileges an unsandboxed user
+  app doesn't have; killing them fails silently for the same reason
 
 ## Build & run
 
@@ -42,8 +55,8 @@ To launch at login: System Settings → General → Login Items → add MacMonit
 swift run MacMonitor --sample
 ```
 
-prints one 2-second sample (CPU, memory breakdown, top 15 processes) to the
-terminal for comparison against `top`.
+prints one 2-second sample (CPU, memory breakdown, top processes and app
+groups) to the terminal for comparison against `top` / `vm_stat`.
 
 No dependencies; talks straight to the Mach host APIs (`host_statistics64`,
 `host_statistics`) and libproc (`proc_pid_rusage`, `proc_pidinfo`).
