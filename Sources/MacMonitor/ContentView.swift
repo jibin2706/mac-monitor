@@ -98,7 +98,11 @@ struct ContentView: View {
             gaugeRow(
                 title: "Memory",
                 symbol: "memorychip",
-                detail: "\(SystemMonitor.gigabytes(monitor.memory.available)) available of \(SystemMonitor.gigabytes(monitor.memory.total))",
+                detail: String(format: "%@ used (%.0f%%)  ·  %@ available of %@",
+                               SystemMonitor.gigabytes(monitor.memory.used),
+                               monitor.memory.usedFraction * 100,
+                               SystemMonitor.gigabytes(monitor.memory.available),
+                               SystemMonitor.gigabytes(monitor.memory.total)),
                 fraction: monitor.memory.usedFraction,
                 tint: monitor.memory.usedFraction > 0.85 ? .orange : .green)
             HStack {
