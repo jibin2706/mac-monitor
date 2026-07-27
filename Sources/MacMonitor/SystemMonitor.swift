@@ -27,8 +27,12 @@ final class SystemMonitor: ObservableObject {
         processes = sampler.sample()
     }
 
-    var menuBarLabel: String {
-        String(format: "CPU %.0f%% · RAM %.0f%%", cpu.total, memory.usedFraction * 100)
+    var cpuPercentText: String {
+        String(format: "%.0f%%", cpu.total)
+    }
+
+    var ramPercentText: String {
+        String(format: "%.0f%%", memory.usedFraction * 100)
     }
 
     nonisolated static func gigabytes(_ bytes: UInt64) -> String {

@@ -62,8 +62,9 @@ struct MacMonitorApp: App {
         MenuBarExtra {
             ContentView(monitor: monitor)
         } label: {
-            Image(systemName: "gauge.with.needle")
-            Text(monitor.menuBarLabel)
+            // A single Text with inline symbols — MenuBarExtra labels don't
+            // reliably render multiple sibling Image views.
+            Text("\(Image(systemName: "cpu")) \(monitor.cpuPercentText)  \(Image(systemName: "memorychip")) \(monitor.ramPercentText)")
                 .font(.system(size: 12, design: .monospaced))
         }
         .menuBarExtraStyle(.window)
