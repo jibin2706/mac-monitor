@@ -28,8 +28,7 @@ final class SystemMonitor: ObservableObject {
     }
 
     var menuBarLabel: String {
-        let cpuPart = String(format: "%.0f%%", cpu.total)
-        return "\(cpuPart) · \(Self.gigabytes(memory.available)) free"
+        String(format: "CPU %.0f%% · RAM %.0f%%", cpu.total, memory.usedFraction * 100)
     }
 
     nonisolated static func gigabytes(_ bytes: UInt64) -> String {

@@ -6,7 +6,8 @@ helpers roll up into one row so you can see what's really eating resources)
 or **flat per-process** via the Group checkbox. Grouped rows expand to show
 their member processes.
 
-The menu bar shows `12% · 5.1G free` (CPU · available memory). Click it for:
+The menu bar shows `CPU 12% · RAM 68%` (RAM % is used memory: app + wired +
+compressed). Click it for:
 
 - CPU gauge (total / user / system)
 - Memory gauge using Activity Monitor's definition of "used"
