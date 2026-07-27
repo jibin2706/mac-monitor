@@ -31,6 +31,10 @@ private let responsibleFor: (@convention(c) (pid_t) -> pid_t)? = {
 final class ProcessSampler {
     private var prevCPUTimeNs: [Int32: UInt64] = [:]
     private var prevSampleNs: UInt64 = 0
+    /// pid → (name, path), pruned to live pids each sample. Saves two
+    /// syscalls + string parsing per process per cycle; a recycled pid is
+    /// re-resolved because it drops out of the list when the old process dies.
+    private var nameCache: [Int32: (name: String, path: String)] = [:]
     private let timebase: mach_timebase_info_data_t = {
         var tb = mach_timebase_info_data_t()
         mach_timebase_info(&tb)
@@ -99,13 +103,19 @@ final class ProcessSampler {
             var responsible = responsibleFor?(pid) ?? pid
             if responsible <= 1 { responsible = pid }  // launchd/unknown: stand alone
 
-            let (name, path) = nameAndPath(for: pid)
+            let (name, path) = nameCache[pid] ?? {
+                let resolved = nameAndPath(for: pid)
+                nameCache[pid] = resolved
+                return resolved
+            }()
             results.append(ProcessSample(
                 pid: pid, responsiblePid: responsible,
                 name: name, path: path, cpu: cpuPercent, memory: footprint))
         }
 
         prevCPUTimeNs = seenTimes
+        let livePids = Set(results.map(\.pid))
+        nameCache = nameCache.filter { livePids.contains($0.key) }
         return results
     }
 

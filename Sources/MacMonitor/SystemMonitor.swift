@@ -21,10 +21,27 @@ final class SystemMonitor: ObservableObject {
         self.timer = timer
     }
 
+    /// True while the popover is open. Per-process sampling is by far the
+    /// most expensive part of a refresh, so it only runs while visible.
+    var popoverVisible = false {
+        didSet {
+            guard popoverVisible, !oldValue else { return }
+            refresh()
+            // The first sample has no baseline for per-process CPU deltas;
+            // take a quick follow-up so real numbers appear within a second.
+            DispatchQueue.main.asyncAfter(deadline: .now() + 1.0) { [weak self] in
+                guard let self, self.popoverVisible else { return }
+                self.refresh()
+            }
+        }
+    }
+
     func refresh() {
         memory = stats.memory()
         cpu = stats.cpu()
-        processes = sampler.sample()
+        if popoverVisible {
+            processes = sampler.sample()
+        }
     }
 
     var cpuPercentText: String {

@@ -84,6 +84,8 @@ struct ContentView: View {
                 .padding(.vertical, 8)
         }
         .frame(width: 380)
+        .onAppear { monitor.popoverVisible = true }
+        .onDisappear { monitor.popoverVisible = false }
     }
 
     private var header: some View {

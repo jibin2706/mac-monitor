@@ -59,7 +59,13 @@ struct MacMonitorApp: App {
     @StateObject private var monitor = SystemMonitor()
 
     @MainActor
+    private static var labelCache: (key: String, image: NSImage)?
+
+    @MainActor
     static func labelImage(cpu: String, ram: String) -> NSImage {
+        let key = "\(cpu)|\(ram)"
+        if let cached = labelCache, cached.key == key { return cached.image }
+
         let content = HStack(spacing: 8) {
             HStack(spacing: 3) {
                 Image(systemName: "cpu")
@@ -77,6 +83,7 @@ struct MacMonitorApp: App {
         renderer.scale = 2
         let image = renderer.nsImage ?? NSImage()
         image.isTemplate = true  // recolors for light/dark menu bar
+        labelCache = (key, image)
         return image
     }
 
