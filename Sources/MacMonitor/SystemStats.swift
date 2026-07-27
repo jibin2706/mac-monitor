@@ -8,6 +8,9 @@ struct MemoryStats {
     var appMemory: UInt64 = 0
     var wired: UInt64 = 0
     var compressed: UInt64 = 0
+    /// Truly unused pages (vm_stat's "Pages free") — small by design on macOS;
+    /// `available` additionally counts instantly-reclaimable memory.
+    var free: UInt64 = 0
 
     var usedFraction: Double { total > 0 ? Double(used) / Double(total) : 0 }
 }
@@ -45,6 +48,7 @@ final class SystemStats {
         let wired = UInt64(vm.wire_count) * pageSize
         let compressed = UInt64(vm.compressor_page_count) * pageSize
         let used = min(appMemory + wired + compressed, total)
+        let freePages = UInt64(vm.free_count) - min(UInt64(vm.free_count), UInt64(vm.speculative_count))
 
         return MemoryStats(
             total: total,
@@ -52,7 +56,8 @@ final class SystemStats {
             available: total - used,
             appMemory: appMemory,
             wired: wired,
-            compressed: compressed)
+            compressed: compressed,
+            free: freePages * pageSize)
     }
 
     /// Returns usage over the interval since the previous call (first call returns idle).

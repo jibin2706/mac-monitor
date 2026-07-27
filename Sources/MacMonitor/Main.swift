@@ -23,7 +23,7 @@ enum Main {
         let cpu = stats.cpu()
         print(String(format: "CPU: %.1f%% (user %.1f%%, sys %.1f%%)", cpu.total, cpu.user, cpu.system))
         print("Memory: \(SystemMonitor.gigabytes(mem.available)) available of \(SystemMonitor.gigabytes(mem.total)) " +
-              "(app \(SystemMonitor.gigabytes(mem.appMemory)), wired \(SystemMonitor.gigabytes(mem.wired)), compressed \(SystemMonitor.gigabytes(mem.compressed)))")
+              "(app \(SystemMonitor.gigabytes(mem.appMemory)), wired \(SystemMonitor.gigabytes(mem.wired)), compressed \(SystemMonitor.gigabytes(mem.compressed)), free \(SystemMonitor.gigabytes(mem.free)))")
 
         let procs = sampler.sample().sorted { $0.cpu > $1.cpu }
         print("\n\(procs.count) processes; top 15 by CPU:")

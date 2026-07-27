@@ -101,6 +101,16 @@ struct ContentView: View {
                 detail: "\(SystemMonitor.gigabytes(monitor.memory.available)) available of \(SystemMonitor.gigabytes(monitor.memory.total))",
                 fraction: monitor.memory.usedFraction,
                 tint: monitor.memory.usedFraction > 0.85 ? .orange : .green)
+            HStack {
+                Spacer()
+                Text("app \(SystemMonitor.gigabytes(monitor.memory.appMemory))" +
+                     " · wired \(SystemMonitor.gigabytes(monitor.memory.wired))" +
+                     " · compressed \(SystemMonitor.gigabytes(monitor.memory.compressed))" +
+                     " · free \(SystemMonitor.gigabytes(monitor.memory.free))")
+                    .font(.system(size: 10))
+                    .foregroundStyle(.tertiary)
+            }
+            .padding(.top, -6)
         }
     }
 
