@@ -7,6 +7,8 @@ struct ProcessSample: Identifiable {
     /// Equal to `pid` for standalone processes.
     let responsiblePid: Int32
     let name: String
+    /// Full executable path ("" when unreadable); used for icon lookup.
+    let path: String
     /// Percent of total machine CPU over the sample interval (100 = all cores
     /// busy), so process figures sum to the same scale as the header gauge.
     let cpu: Double
@@ -97,27 +99,28 @@ final class ProcessSampler {
             var responsible = responsibleFor?(pid) ?? pid
             if responsible <= 1 { responsible = pid }  // launchd/unknown: stand alone
 
+            let (name, path) = nameAndPath(for: pid)
             results.append(ProcessSample(
                 pid: pid, responsiblePid: responsible,
-                name: name(for: pid), cpu: cpuPercent, memory: footprint))
+                name: name, path: path, cpu: cpuPercent, memory: footprint))
         }
 
         prevCPUTimeNs = seenTimes
         return results
     }
 
-    private func name(for pid: Int32) -> String {
+    private func nameAndPath(for pid: Int32) -> (name: String, path: String) {
         var pathBuf = [CChar](repeating: 0, count: 4096)
         if proc_pidpath(pid, &pathBuf, 4096) > 0 {
             let path = String(cString: pathBuf)
             if let last = path.split(separator: "/").last, !last.isEmpty {
-                return String(last)
+                return (String(last), path)
             }
         }
         var nameBuf = [CChar](repeating: 0, count: 64)
         if proc_name(pid, &nameBuf, 64) > 0 {
-            return String(cString: nameBuf)
+            return (String(cString: nameBuf), "")
         }
-        return "pid \(pid)"
+        return ("pid \(pid)", "")
     }
 }

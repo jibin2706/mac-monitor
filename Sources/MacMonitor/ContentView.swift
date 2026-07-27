@@ -19,6 +19,7 @@ func kill(pids: [Int32], signal: Int32, thenRefresh monitor: SystemMonitor) {
 struct ProcessGroup: Identifiable {
     let key: Int32
     let name: String
+    let path: String
     let cpu: Double
     let memory: UInt64
     let members: [ProcessSample]
@@ -55,6 +56,7 @@ struct ContentView: View {
             return ProcessGroup(
                 key: key,
                 name: leader.name,
+                path: leader.path,
                 cpu: members.reduce(0) { $0 + $1.cpu },
                 memory: members.reduce(0) { $0 + $1.memory },
                 members: sortMembers(members))
@@ -88,21 +90,27 @@ struct ContentView: View {
         VStack(spacing: 10) {
             gaugeRow(
                 title: "CPU",
+                symbol: "cpu",
                 detail: String(format: "%.1f%% used  ·  %.1f%% user  ·  %.1f%% sys",
                                monitor.cpu.total, monitor.cpu.user, monitor.cpu.system),
                 fraction: monitor.cpu.total / 100,
                 tint: .blue)
             gaugeRow(
                 title: "Memory",
+                symbol: "memorychip",
                 detail: "\(SystemMonitor.gigabytes(monitor.memory.available)) available of \(SystemMonitor.gigabytes(monitor.memory.total))",
                 fraction: monitor.memory.usedFraction,
                 tint: monitor.memory.usedFraction > 0.85 ? .orange : .green)
         }
     }
 
-    private func gaugeRow(title: String, detail: String, fraction: Double, tint: Color) -> some View {
+    private func gaugeRow(title: String, symbol: String, detail: String, fraction: Double, tint: Color) -> some View {
         VStack(alignment: .leading, spacing: 3) {
             HStack {
+                Image(systemName: symbol)
+                    .font(.system(size: 11, weight: .medium))
+                    .foregroundStyle(tint)
+                    .frame(width: 14)
                 Text(title).font(.system(size: 12, weight: .semibold))
                 Spacer()
                 Text(detail).font(.system(size: 11)).foregroundStyle(.secondary)
@@ -203,6 +211,7 @@ private struct GroupRow: View {
                     .foregroundStyle(.tertiary)
                     .rotationEffect(.degrees(isExpanded ? 90 : 0))
                     .opacity(group.members.count > 1 ? 1 : 0)
+                Image(nsImage: IconCache.shared.icon(forPath: group.path))
                 Text(group.name)
                     .font(.system(size: 11.5, weight: .medium))
                     .lineLimit(1)
@@ -254,6 +263,8 @@ private struct ProcessRow: View {
 
     var body: some View {
         HStack(spacing: 8) {
+            Image(nsImage: IconCache.shared.icon(forPath: proc.path))
+                .opacity(indented ? 0.7 : 1)
             Text(proc.name)
                 .font(.system(size: 11.5))
                 .lineLimit(1)

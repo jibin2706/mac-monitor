@@ -62,6 +62,7 @@ struct MacMonitorApp: App {
         MenuBarExtra {
             ContentView(monitor: monitor)
         } label: {
+            Image(systemName: "gauge.with.needle")
             Text(monitor.menuBarLabel)
                 .font(.system(size: 12, design: .monospaced))
         }
