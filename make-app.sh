@@ -7,9 +7,10 @@ swift build -c release
 
 APP=dist/MacMonitor.app
 rm -rf "$APP"
-mkdir -p "$APP/Contents/MacOS"
+mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
 
 cp .build/release/MacMonitor "$APP/Contents/MacOS/MacMonitor"
+cp assets/AppIcon.icns "$APP/Contents/Resources/AppIcon.icns"
 
 cat > "$APP/Contents/Info.plist" <<'EOF'
 <?xml version="1.0" encoding="UTF-8"?>
@@ -19,6 +20,7 @@ cat > "$APP/Contents/Info.plist" <<'EOF'
     <key>CFBundleExecutable</key>      <string>MacMonitor</string>
     <key>CFBundleIdentifier</key>      <string>io.jibin.macmonitor</string>
     <key>CFBundleName</key>            <string>MacMonitor</string>
+    <key>CFBundleIconFile</key>        <string>AppIcon</string>
     <key>CFBundlePackageType</key>     <string>APPL</string>
     <key>CFBundleShortVersionString</key> <string>1.0</string>
     <key>LSMinimumSystemVersion</key>  <string>14.0</string>
