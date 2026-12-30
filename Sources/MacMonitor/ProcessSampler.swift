@@ -81,20 +81,26 @@ final class ProcessSampler {
     private var prevCounters: [Int32: (cpuNs: UInt64, diskBytes: UInt64)] = [:]
     private var prevSampleNs: UInt64 = 0
 
-    /// What never changes over a process's life, resolved once per pid and
-    /// pruned to live pids each sample (a recycled pid is re-resolved because
-    /// it drops out of the list when the old process dies). This is what
-    /// makes sampling cheap enough to run in the background: a steady-state
-    /// pass is one syscall per readable process and none for the rest.
+    /// What almost never changes over a process's life, resolved once per pid
+    /// and pruned to live pids each sample (a recycled pid is re-resolved
+    /// because it drops out of the list when the old process dies). This is
+    /// what makes sampling cheap enough to run in the background: a
+    /// steady-state pass is one syscall per readable process and none for
+    /// the rest. The two things that do change, a pid exec'ing a different
+    /// program and an app quitting from under its helpers, are both spotted
+    /// without further syscalls (see `sample`).
     private struct Identity {
         let name: String
         let path: String
         /// Outermost enclosing .app ("" for bare binaries and daemons).
         let bundlePath: String
-        let responsiblePid: Int32
+        var responsiblePid: Int32
         /// As of when the pid was first seen; 0 when unknown.
         let parentPid: Int32
         let isShell: Bool
+        /// The executable's UUID, which arrives with the counters; nil until
+        /// they have been read once.
+        var image: UUID?
         /// False for other users' processes (root daemons etc.), whose
         /// counters can't be read without privileges.
         var readable: Bool
@@ -127,6 +133,7 @@ final class ProcessSampler {
         let byteCount = proc_listallpids(&pids, Int32(maxPids * MemoryLayout<Int32>.size))
         guard byteCount > 0 else { return [] }
         let pidCount = Int(byteCount)
+        let live = Set(pids[..<pidCount])
 
         var results: [ProcessSample] = []
         results.reserveCapacity(pidCount)
@@ -139,18 +146,7 @@ final class ProcessSampler {
             let pid = pids[i]
             guard pid > 0 else { continue }
 
-            var identity = identities[pid] ?? {
-                let (name, path) = nameAndPath(for: pid)
-                var responsible = responsibleFor?(pid) ?? pid
-                if responsible <= 1 { responsible = pid }  // launchd/unknown: stand alone
-                var bsd = proc_bsdinfo()
-                let size = Int32(MemoryLayout<proc_bsdinfo>.size)
-                let parent = proc_pidinfo(pid, PROC_PIDTBSDINFO, 0, &bsd, size) == size ? Int32(bsd.pbi_ppid) : 0
-                let bundle = path.range(of: ".app/").map { String(path[..<$0.upperBound].dropLast()) } ?? ""
-                return Identity(
-                    name: name, path: path, bundlePath: bundle, responsiblePid: responsible,
-                    parentPid: parent, isShell: Self.shells.contains(name), readable: true)
-            }()
+            var identity = identities[pid] ?? resolveIdentity(of: pid)
 
             var cpuTimeNs: UInt64 = 0
             var diskBytes: UInt64 = 0
@@ -169,6 +165,14 @@ final class ProcessSampler {
                     diskBytes = usage.ri_diskio_bytesread + usage.ri_diskio_byteswritten
                     footprint = usage.ri_phys_footprint
                     haveInfo = true
+                    // A different executable under a pid already seen: it
+                    // exec'd another program (a wrapper script handing over
+                    // to what it wraps), so its name and path are out of date.
+                    let image = UUID(uuid: usage.ri_uuid)
+                    if identity.image != image {
+                        if identity.image != nil { identity = resolveIdentity(of: pid) }
+                        identity.image = image
+                    }
                 } else {
                     var ti = proc_taskinfo()
                     let n = proc_pidinfo(pid, PROC_PIDTASKINFO, 0, &ti, Int32(MemoryLayout<proc_taskinfo>.size))
@@ -182,6 +186,9 @@ final class ProcessSampler {
                 // else (the process just exited) sorts itself out next pass.
                 if !haveInfo, errno == EPERM { identity.readable = false }
             }
+            // Its app has quit. The system now holds the process responsible
+            // for itself, and keeping the dead pid would aim "Quit" at nothing.
+            if !live.contains(identity.responsiblePid) { identity.responsiblePid = pid }
             seen[pid] = identity
 
             // Unreadable processes keep a row so the listing stays complete.
@@ -223,6 +230,19 @@ final class ProcessSampler {
         prevCounters = counters
         identities = seen
         return results
+    }
+
+    private func resolveIdentity(of pid: Int32) -> Identity {
+        let (name, path) = nameAndPath(for: pid)
+        var responsible = responsibleFor?(pid) ?? pid
+        if responsible <= 1 { responsible = pid }  // launchd/unknown: stand alone
+        var bsd = proc_bsdinfo()
+        let size = Int32(MemoryLayout<proc_bsdinfo>.size)
+        let parent = proc_pidinfo(pid, PROC_PIDTBSDINFO, 0, &bsd, size) == size ? Int32(bsd.pbi_ppid) : 0
+        let bundle = path.range(of: ".app/").map { String(path[..<$0.upperBound].dropLast()) } ?? ""
+        return Identity(
+            name: name, path: path, bundlePath: bundle, responsiblePid: responsible,
+            parentPid: parent, isShell: Self.shells.contains(name), image: nil, readable: true)
     }
 
     /// The command a process belongs to if it was started from a shell: the
