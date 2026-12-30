@@ -58,5 +58,12 @@ swift run MacMonitor --sample
 prints one 2-second sample (CPU, memory breakdown, top processes and app
 groups) to the terminal for comparison against `top` / `vm_stat`.
 
+```sh
+swift run MacMonitor --snapshot popover.png
+```
+
+renders the popover offscreen to a PNG, with no Screen Recording permission
+needed.
+
 No dependencies; talks straight to the Mach host APIs (`host_statistics64`,
 `host_statistics`) and libproc (`proc_pid_rusage`, `proc_pidinfo`).

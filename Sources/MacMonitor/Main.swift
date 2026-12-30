@@ -4,10 +4,40 @@ import SwiftUI
 @main
 enum Main {
     static func main() {
-        if CommandLine.arguments.contains("--sample") {
+        let args = CommandLine.arguments
+        if args.contains("--sample") {
             runTextSample()
+        } else if let i = args.firstIndex(of: "--snapshot"), i + 1 < args.count {
+            MainActor.assumeIsolated { runSnapshot(to: args[i + 1]) }
         } else {
             MacMonitorApp.main()
+        }
+    }
+
+    /// Renders the popover offscreen to a PNG: a way to look at the UI (or
+    /// refresh the README screenshot) without Screen Recording permission.
+    @MainActor
+    private static func runSnapshot(to path: String) {
+        NSApplication.shared.setActivationPolicy(.accessory)
+        let monitor = SystemMonitor()
+        let host = NSHostingView(rootView: ContentView(monitor: monitor)
+            .background(Color(nsColor: .windowBackgroundColor)))
+        let window = NSWindow(contentRect: .zero, styleMask: [.borderless], backing: .buffered, defer: false)
+        window.contentView = host
+        window.setContentSize(host.fittingSize)
+        window.setFrameOrigin(NSPoint(x: -10_000, y: -10_000))
+        window.orderFront(nil)
+        // Long enough for the follow-up sample that gives per-process CPU a baseline.
+        RunLoop.main.run(until: Date().addingTimeInterval(2.5))
+
+        host.layoutSubtreeIfNeeded()
+        guard let rep = host.bitmapImageRepForCachingDisplay(in: host.bounds),
+              case _ = host.cacheDisplay(in: host.bounds, to: rep),
+              let png = rep.representation(using: .png, properties: [:]),
+              (try? png.write(to: URL(fileURLWithPath: path))) != nil
+        else {
+            FileHandle.standardError.write(Data("snapshot failed\n".utf8))
+            exit(1)
         }
     }
 
