@@ -3,6 +3,13 @@
 set -euo pipefail
 cd "$(dirname "$0")"
 
+# The Command Line Tools toolchain ships without the SwiftUI macro plugin
+# (@State and friends), so build with Xcode's when that is what's selected.
+XCODE_DEV=/Applications/Xcode.app/Contents/Developer
+if [[ -z "${DEVELOPER_DIR:-}" && "$(xcode-select -p)" == /Library/Developer/CommandLineTools && -d "$XCODE_DEV" ]]; then
+    export DEVELOPER_DIR="$XCODE_DEV"
+fi
+
 swift build -c release
 
 APP=dist/MacMonitor.app
