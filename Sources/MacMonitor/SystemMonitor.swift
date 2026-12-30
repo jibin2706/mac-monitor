@@ -1,12 +1,32 @@
 import Foundation
 import SwiftUI
 
+/// The two numbers in the menu bar. Its own object so that the label only
+/// redraws when the text actually changes.
+@MainActor
+final class MenuBarLabel: ObservableObject {
+    @Published private(set) var cpu = ""
+    @Published private(set) var ram = ""
+
+    func update(cpu: String, ram: String) {
+        if cpu != self.cpu { self.cpu = cpu }
+        if ram != self.ram { self.ram = ram }
+    }
+}
+
 @MainActor
 final class SystemMonitor: ObservableObject {
-    @Published var memory = MemoryStats()
-    @Published var cpu = CPUStats()
-    @Published var health = HealthStats()
-    @Published var processes: [ProcessSample] = []
+    // Deliberately not @Published. MenuBarExtra keeps the popover's view
+    // tree alive after it closes, so publishing every refresh made SwiftUI
+    // re-evaluate and re-lay-out the hidden popover every 5 s, which cost
+    // more CPU than all the sampling combined. `refresh()` announces
+    // changes by hand, and only while the popover is on screen.
+    private(set) var memory = MemoryStats()
+    private(set) var cpu = CPUStats()
+    private(set) var health = HealthStats()
+    private(set) var processes: [ProcessSample] = []
+
+    let label = MenuBarLabel()
 
     nonisolated static let refreshInterval: TimeInterval = 5
 
@@ -50,6 +70,7 @@ final class SystemMonitor: ObservableObject {
             if Date().timeIntervalSince(lastSampleTime) >= 1 {
                 refresh()
             } else {
+                objectWillChange.send()
                 processes = lastSamples
             }
         }
@@ -82,6 +103,8 @@ final class SystemMonitor: ObservableObject {
     ///   refresh, so with the popover closed and the machine calm it runs
     ///   on alternate ticks only.
     func refresh(sampleProcesses: Bool? = true) {
+        if popoverVisible { objectWillChange.send() }
+        defer { label.update(cpu: cpuPercentText, ram: ramPercentText) }
         memory = stats.memory()
         cpu = stats.cpu()
         health = stats.health()

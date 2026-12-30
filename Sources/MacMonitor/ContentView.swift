@@ -28,6 +28,7 @@ struct ContentView: View {
     @State private var sortBy: SortKey = .cpu
     @State private var filter = ""
     @State private var expanded: Set<GroupKey> = []
+    @FocusState private var filterFocused: Bool
     @AppStorage("groupByApp") private var groupByApp = true
 
     init(monitor: SystemMonitor, pane: Pane = .now) {
@@ -83,6 +84,8 @@ struct ContentView: View {
                             .padding(.horizontal, 12)
                             .padding(.vertical, 8)
                         Divider()
+                        columnHeader
+                        Divider().opacity(0.4)
                         processList
                     }
                 case .history:
@@ -98,6 +101,7 @@ struct ContentView: View {
                 .padding(.vertical, 8)
         }
         .frame(width: 380)
+        .background(shortcuts)
         .onAppear { monitor.popoverVisible = true }
         .onDisappear { monitor.popoverVisible = false }
     }
@@ -110,7 +114,7 @@ struct ContentView: View {
                 detail: String(format: "%.1f%% used  ·  %.1f%% user  ·  %.1f%% sys",
                                monitor.cpu.total, monitor.cpu.user, monitor.cpu.system),
                 fraction: monitor.cpu.total / 100,
-                tint: .blue)
+                tint: monitor.cpu.total >= 90 ? .red : monitor.cpu.total >= 70 ? .orange : .blue)
             gaugeRow(
                 title: "Memory",
                 symbol: "memorychip",
@@ -120,19 +124,38 @@ struct ContentView: View {
                                SystemMonitor.gigabytes(monitor.memory.available),
                                SystemMonitor.gigabytes(monitor.memory.total)),
                 fraction: monitor.memory.usedFraction,
-                tint: monitor.memory.usedFraction > 0.85 ? .orange : .green)
-            HStack {
+                tint: memoryTint,
+                segments: memorySegments.map { ($0.fraction, $0.opacity) })
+            HStack(spacing: 10) {
+                ForEach(memorySegments, id: \.label) { segment in
+                    HStack(spacing: 4) {
+                        RoundedRectangle(cornerRadius: 1.5)
+                            .fill(memoryTint.opacity(segment.opacity))
+                            .frame(width: 7, height: 7)
+                        Text("\(segment.label) \(SystemMonitor.gigabytes(segment.bytes))")
+                    }
+                }
                 Spacer()
-                Text("app \(SystemMonitor.gigabytes(monitor.memory.appMemory))" +
-                     " · wired \(SystemMonitor.gigabytes(monitor.memory.wired))" +
-                     " · compressed \(SystemMonitor.gigabytes(monitor.memory.compressed))" +
-                     " · free \(SystemMonitor.gigabytes(monitor.memory.free))")
-                    .font(.system(size: 10))
-                    .foregroundStyle(.tertiary)
+                Text("Free \(SystemMonitor.gigabytes(monitor.memory.free))")
             }
-            .padding(.top, -6)
+            .font(.system(size: 10))
+            .foregroundStyle(.secondary)
+            .padding(.top, -5)
             healthGrid
         }
+    }
+
+    private var memoryTint: Color {
+        monitor.memory.usedFraction > 0.85 ? .orange : .green
+    }
+
+    /// What "used" is made of, drawn as shades of one colour in the bar
+    /// and named in the legend under it.
+    private var memorySegments: [(label: String, bytes: UInt64, fraction: Double, opacity: Double)] {
+        let m = monitor.memory
+        let total = Double(max(m.total, 1))
+        return [("App", m.appMemory, 1.0), ("Wired", m.wired, 0.62), ("Compressed", m.compressed, 0.34)]
+            .map { ($0.0, $0.1, Double($0.1) / total, $0.2) }
     }
 
     /// Pressure, swap, thermal and disk: quiet when fine, coloured when not.
@@ -167,7 +190,10 @@ struct ContentView: View {
         .frame(maxWidth: .infinity, alignment: .leading)
     }
 
-    private func gaugeRow(title: String, symbol: String, detail: String, fraction: Double, tint: Color) -> some View {
+    /// - Parameter segments: optional breakdown of the filled part, as
+    ///   (fraction of the whole bar, opacity) pairs drawn left to right.
+    private func gaugeRow(title: String, symbol: String, detail: String, fraction: Double, tint: Color,
+                          segments: [(fraction: Double, opacity: Double)]? = nil) -> some View {
         VStack(alignment: .leading, spacing: 3) {
             HStack {
                 Image(systemName: symbol)
@@ -180,11 +206,22 @@ struct ContentView: View {
             }
             GeometryReader { geo in
                 ZStack(alignment: .leading) {
-                    RoundedRectangle(cornerRadius: 3).fill(.quaternary)
-                    RoundedRectangle(cornerRadius: 3)
-                        .fill(tint)
-                        .frame(width: max(0, min(1, fraction)) * geo.size.width)
+                    Rectangle().fill(.quaternary)
+                    if let segments {
+                        HStack(spacing: 0) {
+                            ForEach(Array(segments.enumerated()), id: \.offset) { _, segment in
+                                Rectangle()
+                                    .fill(tint.opacity(segment.opacity))
+                                    .frame(width: max(0, min(1, segment.fraction)) * geo.size.width)
+                            }
+                        }
+                    } else {
+                        Rectangle()
+                            .fill(tint)
+                            .frame(width: max(0, min(1, fraction)) * geo.size.width)
+                    }
                 }
+                .clipShape(RoundedRectangle(cornerRadius: 3))
             }
             .frame(height: 6)
             .animation(.easeOut(duration: 0.3), value: fraction)
@@ -193,16 +230,34 @@ struct ContentView: View {
 
     private var controls: some View {
         HStack(spacing: 8) {
-            Picker("", selection: $sortBy) {
-                ForEach(SortKey.allCases, id: \.self) { Text($0.rawValue) }
+            HStack(spacing: 5) {
+                Image(systemName: "magnifyingglass")
+                    .font(.system(size: 10.5))
+                    .foregroundStyle(.secondary)
+                TextField("Filter processes", text: $filter)
+                    .textFieldStyle(.plain)
+                    .font(.system(size: 11.5))
+                    .focused($filterFocused)
+                    .onExitCommand {
+                        filter = ""
+                        filterFocused = false
+                    }
+                if !filter.isEmpty {
+                    Button { filter = "" } label: {
+                        Image(systemName: "xmark.circle.fill")
+                            .font(.system(size: 11))
+                            .foregroundStyle(.secondary)
+                    }
+                    .buttonStyle(.plain)
+                    .help("Clear filter")
+                }
             }
-            .pickerStyle(.segmented)
-            .labelsHidden()
-            .frame(width: 130)
-
-            TextField("Filter", text: $filter)
-                .textFieldStyle(.roundedBorder)
-                .font(.system(size: 11))
+            .padding(.horizontal, 7)
+            .padding(.vertical, 4)
+            .background(RoundedRectangle(cornerRadius: 6).fill(.quaternary.opacity(0.6)))
+            .overlay(RoundedRectangle(cornerRadius: 6)
+                .strokeBorder(Color.accentColor.opacity(filterFocused ? 0.7 : 0), lineWidth: 1.5))
+            .onTapGesture { filterFocused = true }
 
             Toggle("Group", isOn: $groupByApp)
                 .toggleStyle(.checkbox)
@@ -211,7 +266,63 @@ struct ContentView: View {
         }
     }
 
+    /// Column titles that double as the sort control.
+    private var columnHeader: some View {
+        HStack(spacing: 6) {
+            Text(groupByApp ? "App" : "Process")
+            Spacer(minLength: 4)
+            sortHeader(.cpu).frame(width: 58, alignment: .trailing)
+            sortHeader(.memory).frame(width: 76, alignment: .trailing)
+        }
+        .font(.system(size: 10, weight: .medium))
+        .foregroundStyle(.secondary)
+        .padding(.horizontal, 12)
+        .padding(.vertical, 4)
+    }
+
+    private func sortHeader(_ key: SortKey) -> some View {
+        Button { sortBy = key } label: {
+            HStack(spacing: 2) {
+                if sortBy == key {
+                    Image(systemName: "chevron.down").font(.system(size: 7, weight: .bold))
+                }
+                Text(key.rawValue)
+            }
+            .foregroundStyle(sortBy == key ? .primary : .secondary)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .help("Sort by \(key.rawValue)")
+    }
+
+    /// ⌘F, ⌘1–3: invisible buttons that only exist to carry the shortcuts.
+    private var shortcuts: some View {
+        ZStack {
+            Button("") {
+                pane = .now
+                filterFocused = true
+            }
+            .keyboardShortcut("f")
+            ForEach(Array(Pane.allCases.enumerated()), id: \.offset) { index, target in
+                Button("") { pane = target }
+                    .keyboardShortcut(KeyEquivalent(Character("\(index + 1)")))
+            }
+        }
+        .opacity(0)
+        .accessibilityHidden(true)
+    }
+
+    @ViewBuilder
     private var processList: some View {
+        if filteredProcesses.isEmpty {
+            EmptyState(symbol: filter.isEmpty ? "hourglass" : "magnifyingglass",
+                       text: filter.isEmpty ? "Reading processes…" : "No process matches “\(filter)”.")
+        } else {
+            processRows
+        }
+    }
+
+    private var processRows: some View {
         ScrollView {
             LazyVStack(spacing: 0) {
                 if groupByApp {
@@ -248,23 +359,90 @@ struct ContentView: View {
     private var footer: some View {
         HStack {
             if monitor.incidents.isOngoing {
-                Image(systemName: "exclamationmark.triangle.fill")
+                Button { pane = .history } label: {
+                    HStack(spacing: 4) {
+                        Image(systemName: "exclamationmark.triangle.fill")
+                            .foregroundStyle(.orange)
+                        Text("Slowdown in progress, being logged")
+                            .foregroundStyle(.secondary)
+                        Image(systemName: "chevron.right")
+                            .font(.system(size: 7, weight: .bold))
+                            .foregroundStyle(.tertiary)
+                    }
                     .font(.system(size: 10))
-                    .foregroundStyle(.orange)
-                Text("Slowdown in progress, being logged")
-                    .font(.system(size: 10))
-                    .foregroundStyle(.secondary)
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .help("Show what is using the machine right now")
             } else {
-                Text("\(monitor.processes.count) processes · refreshes every 5s")
+                Text("\(monitor.processes.count) processes · refreshes every \(Int(SystemMonitor.refreshInterval))s")
                     .font(.system(size: 10))
                     .foregroundStyle(.secondary)
             }
             Spacer()
             Button("Quit") { NSApp.terminate(nil) }
                 .font(.system(size: 11))
+                .keyboardShortcut("q")
+                .help("Quit MacMonitor (⌘Q)")
         }
     }
 }
+
+/// Centred icon and sentence for a pane with nothing to show.
+struct EmptyState: View {
+    let symbol: String
+    let text: String
+
+    var body: some View {
+        VStack(spacing: 8) {
+            Image(systemName: symbol)
+                .font(.system(size: 22, weight: .light))
+                .foregroundStyle(.tertiary)
+            Text(text)
+                .font(.system(size: 11))
+                .foregroundStyle(.secondary)
+                .multilineTextAlignment(.center)
+        }
+        .padding(24)
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+    }
+}
+
+/// CPU and memory figures, shared by both kinds of row.
+private struct UsageColumns: View {
+    let cpu: Double
+    let memory: UInt64
+    let highlight: SortKey?
+
+    var body: some View {
+        Text(String(format: "%.1f%%", cpu))
+            .foregroundStyle(cpu >= 50 ? AnyShapeStyle(.red) : cpu >= 25 ? AnyShapeStyle(.orange)
+                             : highlight == .cpu ? AnyShapeStyle(.primary) : AnyShapeStyle(.secondary))
+            .frame(width: 58, alignment: .trailing)
+        Text(SystemMonitor.compactBytes(memory))
+            .foregroundStyle(highlight == .memory ? .primary : .secondary)
+            .frame(width: 76, alignment: .trailing)
+    }
+}
+
+/// The "…" that appears on a hovered row: the same actions as the
+/// right-click menu, for people who would never think to right-click.
+private struct RowActions<Items: View>: View {
+    @ViewBuilder let items: () -> Items
+
+    var body: some View {
+        Menu(content: items) {
+            Image(systemName: "ellipsis.circle")
+                .font(.system(size: 11))
+        }
+        .menuStyle(.borderlessButton)
+        .menuIndicator(.hidden)
+        .frame(width: 16, height: 14)
+        .help("Quit or force kill")
+    }
+}
+
+private let rowHoverFill = Color.primary.opacity(0.07)
 
 private struct GroupRow: View {
     let group: ProcessGroup
@@ -273,52 +451,55 @@ private struct GroupRow: View {
     let monitor: SystemMonitor
     let toggle: () -> Void
 
+    @State private var hovering = false
+
+    private var expandable: Bool { group.members.count > 1 }
+
     var body: some View {
-        Button(action: { if group.members.count > 1 { toggle() } }) {
-            HStack(spacing: 6) {
-                Image(systemName: "chevron.right")
-                    .font(.system(size: 8, weight: .bold))
-                    .foregroundStyle(.tertiary)
-                    .rotationEffect(.degrees(isExpanded ? 90 : 0))
-                    .opacity(group.members.count > 1 ? 1 : 0)
-                Image(nsImage: IconCache.shared.icon(forPath: group.path))
-                Text(group.name)
-                    .font(.system(size: 11.5, weight: .medium))
-                    .lineLimit(1)
-                    .truncationMode(.middle)
-                if group.members.count > 1 {
-                    Text("\(group.members.count)")
-                        .font(.system(size: 9))
-                        .padding(.horizontal, 5)
-                        .padding(.vertical, 1)
-                        .background(Capsule().fill(.quaternary))
-                        .foregroundStyle(.secondary)
-                }
-                Spacer(minLength: 4)
-                Text(String(format: "%.1f%%", group.cpu))
-                    .font(.system(size: 11, design: .monospaced))
-                    .foregroundStyle(highlight == .cpu ? .primary : .secondary)
-                    .frame(width: 58, alignment: .trailing)
-                Text(SystemMonitor.compactBytes(group.memory))
-                    .font(.system(size: 11, design: .monospaced))
-                    .foregroundStyle(highlight == .memory ? .primary : .secondary)
-                    .frame(width: 76, alignment: .trailing)
+        HStack(spacing: 6) {
+            Image(systemName: "chevron.right")
+                .font(.system(size: 8, weight: .bold))
+                .foregroundStyle(.tertiary)
+                .rotationEffect(.degrees(isExpanded ? 90 : 0))
+                .opacity(expandable ? 1 : 0)
+            Image(nsImage: IconCache.shared.icon(forPath: group.path))
+            Text(group.name)
+                .font(.system(size: 11.5, weight: .medium))
+                .lineLimit(1)
+                .truncationMode(.middle)
+            if expandable {
+                Text("\(group.members.count)")
+                    .font(.system(size: 9))
+                    .padding(.horizontal, 5)
+                    .padding(.vertical, 1)
+                    .background(Capsule().fill(.quaternary))
+                    .foregroundStyle(.secondary)
             }
-            .padding(.horizontal, 12)
-            .padding(.vertical, 4)
-            .contentShape(Rectangle())
+            Spacer(minLength: 4)
+            if hovering { RowActions { actions } }
+            UsageColumns(cpu: group.cpu, memory: group.memory, highlight: highlight)
         }
-        .buttonStyle(.plain)
-        .contextMenu {
-            Button("Quit \(group.name)") {
-                // An app quits cleanly when its main process is asked to; a
-                // shell command has no such leader, so ask every member.
-                let pids = group.key.command == nil ? [group.key.responsiblePid] : group.members.map(\.pid)
-                kill(pids: pids, signal: SIGTERM, thenRefresh: monitor)
-            }
-            Button("Force Kill All (\(group.members.count) processes)", role: .destructive) {
-                kill(pids: group.members.map(\.pid), signal: SIGKILL, thenRefresh: monitor)
-            }
+        .font(.system(size: 11).monospacedDigit())
+        .padding(.horizontal, 12)
+        .padding(.vertical, 4)
+        .background(hovering ? rowHoverFill : .clear)
+        .contentShape(Rectangle())
+        .onTapGesture { if expandable { toggle() } }
+        .onHover { hovering = $0 }
+        .contextMenu { actions }
+        .accessibilityAddTraits(expandable ? .isButton : [])
+    }
+
+    @ViewBuilder
+    private var actions: some View {
+        Button("Quit \(group.name)") {
+            // An app quits cleanly when its main process is asked to; a
+            // shell command has no such leader, so ask every member.
+            let pids = group.key.command == nil ? [group.key.responsiblePid] : group.members.map(\.pid)
+            kill(pids: pids, signal: SIGTERM, thenRefresh: monitor)
+        }
+        Button(expandable ? "Force Kill All (\(group.members.count) processes)" : "Force Kill", role: .destructive) {
+            kill(pids: group.members.map(\.pid), signal: SIGKILL, thenRefresh: monitor)
         }
     }
 }
@@ -329,6 +510,8 @@ private struct ProcessRow: View {
     let indented: Bool
     let monitor: SystemMonitor
 
+    @State private var hovering = false
+
     var body: some View {
         HStack(spacing: 8) {
             Image(nsImage: IconCache.shared.icon(forPath: proc.path))
@@ -338,31 +521,31 @@ private struct ProcessRow: View {
                 .lineLimit(1)
                 .truncationMode(.middle)
                 .foregroundStyle(indented ? .secondary : .primary)
-                .help("\(proc.name) (pid \(proc.pid))")
+                .help(proc.path.isEmpty ? proc.name : proc.path)
             Text(String(proc.pid))
-                .font(.system(size: 9.5, design: .monospaced))
+                .font(.system(size: 9.5).monospacedDigit())
                 .foregroundStyle(.tertiary)
             Spacer(minLength: 4)
-            Text(String(format: "%.1f%%", proc.cpu))
-                .font(.system(size: 11, design: .monospaced))
-                .foregroundStyle(.secondary)
-                .frame(width: 58, alignment: .trailing)
-            Text(SystemMonitor.compactBytes(proc.memory))
-                .font(.system(size: 11, design: .monospaced))
-                .foregroundStyle(.secondary)
-                .frame(width: 76, alignment: .trailing)
+            if hovering { RowActions { actions } }
+            UsageColumns(cpu: proc.cpu, memory: proc.memory, highlight: indented ? nil : highlight)
         }
+        .font(.system(size: 11).monospacedDigit())
         .padding(.leading, indented ? 26 : 0)
         .padding(.horizontal, 12)
         .padding(.vertical, 4)
+        .background(hovering ? rowHoverFill : .clear)
         .contentShape(Rectangle())
-        .contextMenu {
-            Button("Quit (SIGTERM)") {
-                kill(pids: [proc.pid], signal: SIGTERM, thenRefresh: monitor)
-            }
-            Button("Force Kill (SIGKILL)", role: .destructive) {
-                kill(pids: [proc.pid], signal: SIGKILL, thenRefresh: monitor)
-            }
+        .onHover { hovering = $0 }
+        .contextMenu { actions }
+    }
+
+    @ViewBuilder
+    private var actions: some View {
+        Button("Quit \(proc.name)") {
+            kill(pids: [proc.pid], signal: SIGTERM, thenRefresh: monitor)
+        }
+        Button("Force Kill", role: .destructive) {
+            kill(pids: [proc.pid], signal: SIGKILL, thenRefresh: monitor)
         }
     }
 }

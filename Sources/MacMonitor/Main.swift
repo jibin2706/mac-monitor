@@ -157,11 +157,19 @@ struct MacMonitorApp: App {
         MenuBarExtra {
             ContentView(monitor: monitor)
         } label: {
-            // MenuBarExtra labels won't draw SF Symbols mixed into Text, so
-            // pre-render the whole label to a template image.
-            Image(nsImage: Self.labelImage(cpu: monitor.cpuPercentText, ram: monitor.ramPercentText))
+            MenuBarLabelView(label: monitor.label)
         }
         .menuBarExtraStyle(.window)
+    }
+}
+
+private struct MenuBarLabelView: View {
+    @ObservedObject var label: MenuBarLabel
+
+    var body: some View {
+        // MenuBarExtra labels won't draw SF Symbols mixed into Text, so
+        // pre-render the whole label to a template image.
+        Image(nsImage: MacMonitorApp.labelImage(cpu: label.cpu, ram: label.ram))
     }
 }
 

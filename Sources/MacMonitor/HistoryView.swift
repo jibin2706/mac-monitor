@@ -22,12 +22,8 @@ struct HistoryView: View {
 
     var body: some View {
         if entries.count < 2 {
-            Text("Collecting history. The last 10 minutes will appear here, one point every \(Int(SystemMonitor.refreshInterval)) seconds.")
-                .font(.system(size: 11))
-                .foregroundStyle(.secondary)
-                .multilineTextAlignment(.center)
-                .padding(24)
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
+            EmptyState(symbol: "chart.xyaxis.line",
+                       text: "Collecting history. The last 10 minutes will appear here, one point every \(Int(SystemMonitor.refreshInterval)) seconds.")
         } else {
             VStack(alignment: .leading, spacing: 0) {
                 VStack(alignment: .leading, spacing: 6) {
@@ -35,7 +31,7 @@ struct HistoryView: View {
                     HStack {
                         Text("10 min ago")
                         Spacer()
-                        Text("CPU, % of all cores")
+                        Text(hoverIndex == nil ? "CPU, % of all cores · hover to inspect" : "CPU, % of all cores")
                         Spacer()
                         Text("now")
                     }
@@ -140,7 +136,7 @@ struct HistoryView: View {
         return VStack(alignment: .leading, spacing: 3) {
             HStack(spacing: 6) {
                 Text(Self.clock.string(from: entry.time))
-                    .font(.system(size: 11, weight: .semibold, design: .monospaced))
+                    .font(.system(size: 11, weight: .semibold).monospacedDigit())
                 Text(String(format: "CPU %.0f%%  ·  Memory %.0f%%", entry.cpu, entry.memoryUsedFraction * 100))
                     .font(.system(size: 11))
                 Spacer()
@@ -163,7 +159,8 @@ struct HistoryView: View {
     private func culprits(_ entry: HistoryEntry) -> some View {
         ScrollView {
             VStack(spacing: 0) {
-                culpritRow("Heaviest apps at that moment", "CPU", "Memory", "Disk", header: true)
+                culpritRow(hoverIndex == nil ? "Heaviest apps now" : "Heaviest apps at \(Self.clock.string(from: entry.time))",
+                           "CPU", "Memory", "Disk", header: true)
                 ForEach(entry.culprits, id: \.self) { c in
                     culpritRow(c.name,
                                String(format: "%.1f%%", c.cpu),
@@ -187,11 +184,12 @@ struct HistoryView: View {
                 .lineLimit(1)
                 .truncationMode(.middle)
             Spacer(minLength: 4)
-            Text(cpu).frame(width: 50, alignment: .trailing)
-            Text(memory).frame(width: 66, alignment: .trailing)
-            Text(disk).frame(width: 66, alignment: .trailing)
+            Text(cpu).frame(width: 48, alignment: .trailing)
+            Text(memory).frame(width: 62, alignment: .trailing)
+            Text(disk).frame(width: 76, alignment: .trailing)
         }
-        .font(header ? .system(size: 9.5) : .system(size: 11, design: .monospaced))
+        .lineLimit(1)
+        .font(header ? .system(size: 9.5) : .system(size: 11).monospacedDigit())
         .foregroundStyle(header ? .tertiary : .secondary)
         .padding(.horizontal, 12)
         .padding(.vertical, 4)
@@ -212,12 +210,8 @@ struct IncidentsView: View {
 
     var body: some View {
         if incidents.isEmpty {
-            Text("No slowdowns logged yet. One is recorded whenever CPU, memory pressure, swapping or thermal state stays bad for more than 10 seconds, even with this window closed.")
-                .font(.system(size: 11))
-                .foregroundStyle(.secondary)
-                .multilineTextAlignment(.center)
-                .padding(24)
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
+            EmptyState(symbol: "checkmark.circle",
+                       text: "No slowdowns logged yet. One is recorded whenever CPU, memory pressure, swapping or thermal state stays bad for more than 10 seconds, even with this window closed.")
         } else {
             ScrollView {
                 LazyVStack(alignment: .leading, spacing: 0) {
