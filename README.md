@@ -69,26 +69,31 @@ memory, Activity Monitor's definition). Click it for the details:
 
 ## Build & run
 
+An Xcode project (Xcode 16 or later): open `MacMonitor.xcodeproj` and press
+⌘R to run or ⌘U to test. From the terminal:
+
 ```sh
-swift run                # run directly (menu bar item appears)
 ./make-app.sh            # build dist/MacMonitor.app
 ./make-app.sh --install  # ...and copy it to /Applications
-swift test               # run the tests
+xcodebuild test -project MacMonitor.xcodeproj -scheme MacMonitor
 ```
+
+The app is signed to run locally and is not sandboxed: reading other
+processes' counters and signalling them is not possible from the sandbox.
 
 To launch at login: System Settings → General → Login Items → add MacMonitor.
 
 ## Sanity-check the numbers
 
 ```sh
-swift run MacMonitor --sample
+dist/MacMonitor.app/Contents/MacOS/MacMonitor --sample
 ```
 
 prints one 2-second sample (CPU, memory breakdown, top processes and app
 groups) to the terminal for comparison against `top` / `vm_stat`.
 
 ```sh
-swift run MacMonitor --snapshot popover.png
+dist/MacMonitor.app/Contents/MacOS/MacMonitor --snapshot popover.png
 ```
 
 renders the popover offscreen to a PNG, with no Screen Recording permission

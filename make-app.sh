@@ -3,47 +3,24 @@
 set -euo pipefail
 cd "$(dirname "$0")"
 
-# The Command Line Tools toolchain ships without the SwiftUI macro plugin
-# (@State and friends), so build with Xcode's when that is what's selected.
+# xcodebuild comes with Xcode, not with the Command Line Tools, so use
+# Xcode's when the Command Line Tools are what is selected.
 XCODE_DEV=/Applications/Xcode.app/Contents/Developer
 if [[ -z "${DEVELOPER_DIR:-}" && "$(xcode-select -p)" == /Library/Developer/CommandLineTools && -d "$XCODE_DEV" ]]; then
     export DEVELOPER_DIR="$XCODE_DEV"
 fi
 
-swift build -c release
+# Archive rather than build: an archive is what Xcode makes for distribution,
+# so it leaves out the debugger entitlement and any test instrumentation.
+ARCHIVE=build/MacMonitor.xcarchive
+xcodebuild -project MacMonitor.xcodeproj -scheme MacMonitor \
+    -destination 'generic/platform=macOS' -derivedDataPath build \
+    -archivePath "$ARCHIVE" -quiet archive
 
 APP=dist/MacMonitor.app
 rm -rf "$APP"
-mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
-
-cp .build/release/MacMonitor "$APP/Contents/MacOS/MacMonitor"
-# SwiftPM's default build system records the deployment target as the SDK
-# version, which makes macOS treat the app as built against an old SDK.
-# Restamp it with the SDK actually used.
-BIN="$APP/Contents/MacOS/MacMonitor"
-MINOS=$(vtool -show-build "$BIN" | awk '/minos/ {print $2}')
-vtool -set-build-version macos "$MINOS" "$(xcrun --show-sdk-version)" -replace -output "$BIN" "$BIN"
-
-cp assets/AppIcon.icns "$APP/Contents/Resources/AppIcon.icns"
-
-cat > "$APP/Contents/Info.plist" <<'EOF'
-<?xml version="1.0" encoding="UTF-8"?>
-<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
-<plist version="1.0">
-<dict>
-    <key>CFBundleExecutable</key>      <string>MacMonitor</string>
-    <key>CFBundleIdentifier</key>      <string>io.jibin.macmonitor</string>
-    <key>CFBundleName</key>            <string>MacMonitor</string>
-    <key>CFBundleIconFile</key>        <string>AppIcon</string>
-    <key>CFBundlePackageType</key>     <string>APPL</string>
-    <key>CFBundleShortVersionString</key> <string>1.0</string>
-    <key>LSMinimumSystemVersion</key>  <string>14.0</string>
-    <key>LSUIElement</key>             <true/>
-</dict>
-</plist>
-EOF
-
-codesign --force --sign - "$APP"
+mkdir -p dist
+cp -R "$ARCHIVE/Products/Applications/MacMonitor.app" "$APP"
 echo "Built $APP"
 
 if [[ "${1:-}" == "--install" ]]; then

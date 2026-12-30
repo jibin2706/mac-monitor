@@ -1,6 +1,6 @@
 // Renders the app icon: a blue→green gauge on a dark squircle, following the
 // macOS Big Sur icon grid (824pt squircle on a 1024pt canvas, transparent
-// margins). Run via assets/make-icon.sh, which builds AppIcon.icns from it.
+// margins). Run via assets/make-icon.sh, which builds the app icon set from it.
 import AppKit
 
 let canvas: CGFloat = 1024
