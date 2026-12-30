@@ -24,7 +24,7 @@ enum Main {
 
     /// The slowdown log in plain English, oldest first.
     private static func printIncidents() {
-        let incidents = IncidentRecorder.load()
+        let incidents = Incident.coalesced(IncidentRecorder.load())
         guard !incidents.isEmpty else {
             print("No slowdowns logged yet (\(IncidentRecorder.logURL.path)).")
             return

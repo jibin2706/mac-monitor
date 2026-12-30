@@ -26,7 +26,7 @@ struct CPUStats {
 
 /// The kernel's own verdict on memory, as opposed to how full RAM looks:
 /// a Mac can sit at 90% "used" under normal pressure, or thrash at 70%.
-enum PressureLevel: Int, Codable, Comparable {
+enum PressureLevel: Int, Codable, Comparable, CaseIterable {
     case normal = 1
     case warning = 2
     case critical = 4
