@@ -13,9 +13,10 @@ memory, Activity Monitor's definition). Click it for the details:
 
 ## Features
 
-- **CPU gauge** — total, with user/system split
-- **Memory gauge** — used (GB and %), available, and a breakdown line:
-  app · wired · compressed · free
+- **CPU tile** — total, with user/system split and a sparkline of the last
+  ten minutes
+- **Memory tile** — % used, a bar split into app · wired · compressed, and
+  how much is available (hover for what is truly free)
 - **Health line** — the signals raw percentages miss: memory pressure (the
   kernel's own verdict), swap used and swap in/out rate, thermal state, and
   whole-machine disk read/write throughput. Quiet when fine, coloured when not
@@ -28,7 +29,8 @@ memory, Activity Monitor's definition). Click it for the details:
   to `~/Library/Logs/MacMonitor/incidents.jsonl`: when, how long, what
   tripped, the peaks, and the apps responsible. `MacMonitor --incidents`
   prints it in plain English, and the *Slowdowns* tab lists the latest 20.
-  The file is capped at 1 MB
+  A slowdown that drags on is written in 5-minute chunks, so little is lost
+  if the app quits midway, and shown as one. The file is capped at 1 MB
 - **Process list, grouped by app** — all of Chrome's helpers roll up into
   one row with total CPU/memory and a count badge; click to expand the
   members. Apps go by their real names ("Visual Studio Code", not "Code"),
@@ -36,8 +38,9 @@ memory, Activity Monitor's definition). Click it for the details:
   — instead of vanishing into the terminal's total. Uncheck *Group* for a
   flat per-process view
 - **Sort by CPU or Memory, filter by name**
-- **Kill from the list** — right-click a row: Quit (SIGTERM) or Force Kill
-  (SIGKILL); on a group row it targets the whole app
+- **Kill from the list** — hover a row and click its **…** button, or
+  right-click it: Quit (SIGTERM) or Force Kill (SIGKILL); on a group row it
+  targets the whole app
 - **Real app icons** on every row, resolved from the process's .app bundle
 - **Lean** — barely registers in Activity Monitor while idle. Refreshes
   every 5 s; the per-process pass runs on alternate ticks while the machine
@@ -57,11 +60,12 @@ memory, Activity Monitor's definition). Click it for the details:
   command that was typed, so a dev server started in VS Code's terminal is
   "node (via Visual Studio Code)" while VS Code's own language servers stay
   with VS Code
-- Processes owned by other users (root daemons) are listed by name with
-  blank stats — reading their counters needs privileges an unsandboxed user
-  app doesn't have; killing them fails silently for the same reason. Their
-  combined load still shows up, as "Kernel and root daemons" in the history
-  and the slowdown log: machine CPU minus everything that could be read
+- Processes owned by other users (root daemons) are listed by name with a
+  dash in place of stats — reading their counters needs privileges an
+  unsandboxed user app doesn't have; killing them fails silently for the same
+  reason. Their combined load still shows up, as "Kernel and root daemons" in
+  the history and the slowdown log: machine CPU minus everything that could
+  be read
 
 ## Build & run
 
@@ -69,6 +73,7 @@ memory, Activity Monitor's definition). Click it for the details:
 swift run                # run directly (menu bar item appears)
 ./make-app.sh            # build dist/MacMonitor.app
 ./make-app.sh --install  # ...and copy it to /Applications
+swift test               # run the tests
 ```
 
 To launch at login: System Settings → General → Login Items → add MacMonitor.
