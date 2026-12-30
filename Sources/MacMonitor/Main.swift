@@ -16,6 +16,12 @@ enum Main {
         }
     }
 
+    /// Left-aligned in a column of the given width. `%-32s` can't do this:
+    /// it reads the bytes as Mac Roman, so "Café" prints as "Caf√©".
+    private static func column(_ text: String, _ width: Int) -> String {
+        text + String(repeating: " ", count: max(0, width - text.count))
+    }
+
     /// The slowdown log in plain English, oldest first.
     private static func printIncidents() {
         let incidents = IncidentRecorder.load()
@@ -28,13 +34,13 @@ enum Main {
         for incident in incidents {
             print("\(when.string(from: incident.start))  \(incident.durationText)  \(incident.headline)")
             for c in incident.culprits {
-                print(String(format: "    %-32s %5.1f%% CPU  %@%@", (c.name as NSString).utf8String!, c.cpu,
+                print(String(format: "    %@ %5.1f%% CPU  %@%@", column(c.name, 32), c.cpu,
                              SystemMonitor.compactBytes(c.memory),
                              c.diskRate >= 1_048_576 ? "  disk \(SystemMonitor.rate(c.diskRate))" : ""))
             }
             if incident.unattributedCPU >= 5 {
-                print(String(format: "    %-32s %5.1f%% CPU",
-                             ("(kernel and root daemons)" as NSString).utf8String!, incident.unattributedCPU))
+                print(String(format: "    %@ %5.1f%% CPU",
+                             column("(kernel and root daemons)", 32), incident.unattributedCPU))
             }
         }
     }
@@ -98,23 +104,23 @@ enum Main {
         let sampleMs = Double(DispatchTime.now().uptimeNanoseconds - started) / 1e6
         print(String(format: "\n%d processes (sampled in %.1f ms); top 15 by CPU:", procs.count, sampleMs))
         for p in procs.prefix(15) {
-            print(String(format: "%6d  %-32s %6.1f%%  %@", p.pid,
-                         (p.name as NSString).utf8String!, p.cpu,
+            print(String(format: "%6d  %@ %6.1f%%  %@", p.pid,
+                         column(p.name, 32), p.cpu,
                          SystemMonitor.compactBytes(p.memory)))
         }
 
         let groups = ProcessGroup.grouping(procs).sorted { $0.memory > $1.memory }
         print("\n\(groups.count) app groups; top 10 by memory:")
         for g in groups.prefix(10) {
-            print(String(format: "%-36s ×%-3d %6.1f%%  %@",
-                         (g.name as NSString).utf8String!, g.members.count, g.cpu,
+            print(String(format: "%@ ×%-3d %6.1f%%  %@",
+                         column(g.name, 36), g.members.count, g.cpu,
                          SystemMonitor.compactBytes(g.memory)))
         }
 
         print("\nWhat the history buffer would keep from this sample:")
         for c in Culprit.top(of: groups) {
-            print(String(format: "%-36s %6.1f%%  %@  disk %@",
-                         (c.name as NSString).utf8String!, c.cpu,
+            print(String(format: "%@ %6.1f%%  %@  disk %@",
+                         column(c.name, 36), c.cpu,
                          SystemMonitor.compactBytes(c.memory), SystemMonitor.rate(c.diskRate)))
         }
     }
