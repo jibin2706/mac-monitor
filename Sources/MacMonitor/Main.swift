@@ -138,14 +138,20 @@ struct MacMonitorApp: App {
         let key = "\(cpu)|\(ram)"
         if let cached = labelCache, cached.key == key { return cached.image }
 
+        // Readings shorter than "99%" are padded to that width, so the item
+        // doesn't resize (and shove its neighbours along) each time CPU
+        // crosses 10%. The font is monospaced: a space is as wide as a digit.
+        func padded(_ text: String) -> String {
+            String(repeating: " ", count: max(0, 3 - text.count)) + text
+        }
         let content = HStack(spacing: 8) {
             HStack(spacing: 3) {
                 Image(systemName: "cpu")
-                Text(cpu)
+                Text(padded(cpu))
             }
             HStack(spacing: 3) {
                 Image(systemName: "memorychip")
-                Text(ram)
+                Text(padded(ram))
             }
         }
         .font(.system(size: 12, design: .monospaced))
