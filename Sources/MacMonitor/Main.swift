@@ -134,8 +134,8 @@ struct MacMonitorApp: App {
     private static var labelCache: (key: String, image: NSImage)?
 
     @MainActor
-    static func labelImage(cpu: String, ram: String) -> NSImage {
-        let key = "\(cpu)|\(ram)"
+    static func labelImage(cpu: String, ram: String, calmSymbol: String?, letters: Bool) -> NSImage {
+        let key = calmSymbol ?? "\(cpu)|\(ram)|\(letters)"
         if let cached = labelCache, cached.key == key { return cached.image }
 
         // Readings shorter than "99%" are padded to that width, so the item
@@ -145,13 +145,22 @@ struct MacMonitorApp: App {
             String(repeating: " ", count: max(0, 3 - text.count)) + text
         }
         let content = HStack(spacing: 8) {
-            HStack(spacing: 3) {
-                Image(systemName: "cpu")
-                Text(padded(cpu))
-            }
-            HStack(spacing: 3) {
-                Image(systemName: "memorychip")
-                Text(padded(ram))
+            if let calmSymbol {
+                // Nothing worth a number: one small gauge, needle following CPU.
+                Image(systemName: calmSymbol).font(.system(size: 14))
+            } else if letters {
+                // "C24 M71": no icons and no percent signs.
+                Text("C" + padded(cpu).dropLast())
+                Text("M" + padded(ram).dropLast())
+            } else {
+                HStack(spacing: 3) {
+                    Image(systemName: "cpu")
+                    Text(padded(cpu))
+                }
+                HStack(spacing: 3) {
+                    Image(systemName: "memorychip")
+                    Text(padded(ram))
+                }
             }
         }
         .font(.system(size: 12, design: .monospaced))
@@ -181,7 +190,8 @@ private struct MenuBarLabelView: View {
     var body: some View {
         // MenuBarExtra labels won't draw SF Symbols mixed into Text, so
         // pre-render the whole label to a template image.
-        Image(nsImage: MacMonitorApp.labelImage(cpu: label.cpu, ram: label.ram))
+        Image(nsImage: MacMonitorApp.labelImage(cpu: label.cpu, ram: label.ram, calmSymbol: label.calmSymbol,
+                                                letters: label.style == .letters))
     }
 }
 

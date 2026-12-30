@@ -39,6 +39,7 @@ struct ContentView: View {
     @FocusState private var filterFocused: Bool
     @Namespace private var tabNamespace
     @AppStorage("groupByApp") private var groupByApp = true
+    @AppStorage(MenuBarStyle.defaultsKey) private var menuBarStyle = MenuBarStyle.gauge
 
     init(monitor: SystemMonitor, pane: Pane = .now) {
         self.monitor = monitor
@@ -450,6 +451,19 @@ struct ContentView: View {
                     .foregroundStyle(.secondary)
             }
             Spacer()
+            Menu {
+                Picker("Menu bar shows", selection: $menuBarStyle) {
+                    ForEach(MenuBarStyle.allCases, id: \.self) { Text($0.title) }
+                }
+                .pickerStyle(.inline)
+            } label: {
+                Image(systemName: "gearshape")
+            }
+            .menuStyle(.borderlessButton)
+            .menuIndicator(.hidden)
+            .fixedSize()
+            .help("Settings")
+            .onChange(of: menuBarStyle) { monitor.updateLabel() }
             Button("Quit") { NSApp.terminate(nil) }
                 .font(.system(size: 11))
                 .keyboardShortcut("q")

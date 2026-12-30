@@ -1,14 +1,41 @@
 import Foundation
 import SwiftUI
 
+/// How the menu bar item presents itself; chosen in the popover's settings menu.
+enum MenuBarStyle: String, CaseIterable {
+    case gauge, icons, letters
+
+    static let defaultsKey = "menuBarStyle"
+
+    static var current: MenuBarStyle {
+        UserDefaults.standard.string(forKey: defaultsKey).flatMap(MenuBarStyle.init) ?? .gauge
+    }
+
+    var title: String {
+        switch self {
+        case .gauge: "Gauge (numbers only when busy)"
+        case .icons: "Icons and numbers"
+        case .letters: "Letters and numbers (C24 M71)"
+        }
+    }
+}
+
 /// The two numbers in the menu bar. Its own object so that the label only
 /// redraws when the text actually changes.
 @MainActor
 final class MenuBarLabel: ObservableObject {
     @Published private(set) var cpu = ""
     @Published private(set) var ram = ""
+    /// While the machine is calm the label is just this gauge symbol; nil
+    /// means something is elevated and the numbers should show.
+    @Published private(set) var calmSymbol: String?
+    @Published private(set) var style = MenuBarStyle.current
 
-    func update(cpu: String, ram: String) {
+    func update(cpu: String, ram: String, calmSymbol: String?, style: MenuBarStyle) {
+        if style != self.style { self.style = style }
+        if calmSymbol != self.calmSymbol { self.calmSymbol = calmSymbol }
+        // The numbers aren't drawn while calm, so don't redraw for them.
+        guard calmSymbol == nil else { return }
         if cpu != self.cpu { self.cpu = cpu }
         if ram != self.ram { self.ram = ram }
     }
@@ -104,7 +131,7 @@ final class SystemMonitor: ObservableObject {
     ///   on alternate ticks only.
     func refresh(sampleProcesses: Bool? = true) {
         if popoverVisible { objectWillChange.send() }
-        defer { label.update(cpu: cpuPercentText, ram: ramPercentText) }
+        defer { updateLabel() }
         memory = stats.memory()
         cpu = stats.cpu()
         health = stats.health()
@@ -121,6 +148,24 @@ final class SystemMonitor: ObservableObject {
         if popoverVisible {
             processes = lastSamples
         }
+    }
+
+    /// Redraws the menu bar item; also called when its style setting changes.
+    func updateLabel() {
+        label.update(cpu: cpuPercentText, ram: ramPercentText, calmSymbol: calmSymbol, style: .current)
+    }
+
+    /// The gauge to show in the menu bar instead of numbers, or nil when a
+    /// reading deserves attention: busy CPU, memory pressure, swapping or heat.
+    private var calmSymbol: String? {
+        guard MenuBarStyle.current == .gauge else { return nil }
+        let needsNumbers = cpu.total >= 70
+            || health.pressure > .normal
+            || health.swapInRate + health.swapOutRate >= 1_048_576
+            || health.thermal.rawValue >= ProcessInfo.ThermalState.serious.rawValue
+        if needsNumbers { return nil }
+        let needle = cpu.total < 15 ? 0 : cpu.total < 40 ? 33 : 50
+        return "gauge.with.dots.needle.\(needle)percent"
     }
 
     var cpuPercentText: String {
