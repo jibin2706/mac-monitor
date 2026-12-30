@@ -91,7 +91,8 @@ struct HistoryView: View {
                 }
                 .stroke(Color.primary.opacity(0.08), lineWidth: 1)
 
-                area.fill(Color.blue.opacity(0.12))
+                area.fill(LinearGradient(colors: [Color.blue.opacity(0.38), Color.blue.opacity(0.04)],
+                                         startPoint: .top, endPoint: .bottom))
                 line.stroke(Color.blue, style: StrokeStyle(lineWidth: 1.5, lineJoin: .round))
 
                 if let i = selectedIndex {

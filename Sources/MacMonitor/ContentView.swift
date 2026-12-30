@@ -108,49 +108,97 @@ struct ContentView: View {
 
     private var header: some View {
         VStack(spacing: 10) {
-            gaugeRow(
-                title: "CPU",
-                symbol: "cpu",
-                detail: String(format: "%.1f%% used  ·  %.1f%% user  ·  %.1f%% sys",
-                               monitor.cpu.total, monitor.cpu.user, monitor.cpu.system),
-                fraction: monitor.cpu.total / 100,
-                tint: monitor.cpu.total >= 90 ? .red : monitor.cpu.total >= 70 ? .orange : .blue)
-            gaugeRow(
-                title: "Memory",
-                symbol: "memorychip",
-                detail: String(format: "%@ used (%.0f%%)  ·  %@ available of %@",
-                               SystemMonitor.gigabytes(monitor.memory.used),
-                               monitor.memory.usedFraction * 100,
-                               SystemMonitor.gigabytes(monitor.memory.available),
-                               SystemMonitor.gigabytes(monitor.memory.total)),
-                fraction: monitor.memory.usedFraction,
-                tint: memoryTint,
-                segments: memorySegments.map { ($0.fraction, $0.opacity) })
-            HStack(spacing: 10) {
-                ForEach(memorySegments, id: \.label) { segment in
-                    HStack(spacing: 4) {
-                        RoundedRectangle(cornerRadius: 1.5)
-                            .fill(memoryTint.opacity(segment.opacity))
-                            .frame(width: 7, height: 7)
-                        Text("\(segment.label) \(SystemMonitor.gigabytes(segment.bytes))")
-                    }
-                }
-                Spacer()
-                Text("Free \(SystemMonitor.gigabytes(monitor.memory.free))")
+            HStack(spacing: 8) {
+                cpuTile
+                memoryTile
             }
-            .font(.system(size: 10))
-            .foregroundStyle(.secondary)
-            .padding(.top, -5)
             healthGrid
         }
+    }
+
+    private var cpuTint: Color {
+        monitor.cpu.total >= 90 ? .red : monitor.cpu.total >= 70 ? .orange : .blue
     }
 
     private var memoryTint: Color {
         monitor.memory.usedFraction > 0.85 ? .orange : .green
     }
 
+    private var cpuTile: some View {
+        Tile {
+            TileTitle(title: "CPU", symbol: "cpu", tint: cpuTint)
+            HStack(alignment: .bottom, spacing: 4) {
+                BigPercent(value: monitor.cpu.total)
+                Spacer(minLength: 0)
+                VStack(alignment: .trailing, spacing: 2) {
+                    statLine("User", String(format: "%.1f%%", monitor.cpu.user))
+                    statLine("System", String(format: "%.1f%%", monitor.cpu.system))
+                }
+                .padding(.bottom, 4)
+            }
+            .frame(height: 40, alignment: .bottom)
+            Sparkline(values: monitor.history.elements.map(\.cpu), capacity: monitor.history.capacity, tint: cpuTint)
+                .frame(height: 24)
+                .help("CPU over the last 10 minutes")
+        }
+    }
+
+    private var memoryTile: some View {
+        let m = monitor.memory
+        return Tile {
+            TileTitle(title: "Memory", symbol: "memorychip", tint: memoryTint)
+            HStack(alignment: .bottom, spacing: 4) {
+                BigPercent(value: m.usedFraction * 100)
+                Spacer(minLength: 0)
+                VStack(alignment: .trailing, spacing: 2) {
+                    ForEach(memorySegments, id: \.label) { segment in
+                        statLine(segment.label, SystemMonitor.gigabytes(segment.bytes),
+                                 swatch: memoryTint.opacity(segment.opacity))
+                    }
+                }
+                .padding(.bottom, 2)
+            }
+            .frame(height: 40, alignment: .bottom)
+            VStack(alignment: .leading, spacing: 4) {
+                GeometryReader { geo in
+                    HStack(spacing: 1) {
+                        ForEach(memorySegments, id: \.label) { segment in
+                            Rectangle()
+                                .fill(memoryTint.opacity(segment.opacity).gradient)
+                                .frame(width: max(0, min(1, segment.fraction)) * geo.size.width)
+                        }
+                        Spacer(minLength: 0)
+                    }
+                    .background(Color.primary.opacity(0.1))
+                    .clipShape(Capsule())
+                    .animation(.easeOut(duration: 0.3), value: m.used)
+                }
+                .frame(height: 7)
+                Text("\(SystemMonitor.gigabytes(m.available)) available of \(SystemMonitor.gigabytes(m.total))")
+                    .font(.system(size: 9.5).monospacedDigit())
+                    .foregroundStyle(.secondary)
+                    .lineLimit(1)
+            }
+            .frame(height: 24, alignment: .bottom)
+            .help("Used \(SystemMonitor.gigabytes(m.used)) · truly free \(SystemMonitor.gigabytes(m.free))")
+        }
+    }
+
+    private func statLine(_ label: String, _ value: String, swatch: Color? = nil) -> some View {
+        HStack(spacing: 4) {
+            if let swatch {
+                RoundedRectangle(cornerRadius: 1.5).fill(swatch).frame(width: 6, height: 6)
+            }
+            Text(label).foregroundStyle(.secondary)
+            Text(value).foregroundStyle(.primary.opacity(0.85))
+        }
+        .font(.system(size: 9.5).monospacedDigit())
+        .lineLimit(1)
+        .fixedSize()
+    }
+
     /// What "used" is made of, drawn as shades of one colour in the bar
-    /// and named in the legend under it.
+    /// and named in the legend beside it.
     private var memorySegments: [(label: String, bytes: UInt64, fraction: Double, opacity: Double)] {
         let m = monitor.memory
         let total = Double(max(m.total, 1))
@@ -162,70 +210,38 @@ struct ContentView: View {
     private var healthGrid: some View {
         let h = monitor.health
         let swapping = h.swapOutRate + h.swapInRate >= 1_048_576
-        return Grid(alignment: .leading, horizontalSpacing: 12, verticalSpacing: 3) {
+        return Grid(alignment: .leading, horizontalSpacing: 12, verticalSpacing: 4) {
             GridRow {
-                healthItem("Pressure", h.pressure.label,
+                healthItem("Pressure", h.pressure.label, status: true,
                            alert: h.pressure == .critical ? .red : h.pressure == .warning ? .orange : nil)
                 healthItem("Swap", "\(SystemMonitor.gigabytes(h.swapUsed)) · in \(SystemMonitor.rate(h.swapInRate)) · out \(SystemMonitor.rate(h.swapOutRate))",
                            alert: swapping ? .orange : nil)
             }
             GridRow {
-                healthItem("Thermal", h.thermal.label,
+                healthItem("Thermal", h.thermal.label, status: true,
                            alert: h.thermal == .critical ? .red : h.thermal == .serious ? .orange : nil)
                 healthItem("Disk", "R \(SystemMonitor.rate(h.diskReadRate)) · W \(SystemMonitor.rate(h.diskWriteRate))",
                            alert: nil)
             }
         }
+        .padding(.horizontal, 2)
     }
 
-    private func healthItem(_ label: String, _ value: String, alert: Color?) -> some View {
+    /// - Parameter status: lead with a traffic-light dot, for the two
+    ///   readings that are a verdict rather than a quantity.
+    private func healthItem(_ label: String, _ value: String, status: Bool = false, alert: Color?) -> some View {
         HStack(spacing: 4) {
-            Text(label).foregroundStyle(.tertiary)
+            if status {
+                Circle().fill(alert ?? .green).frame(width: 6, height: 6)
+            }
+            Text(label).foregroundStyle(.secondary)
             Text(value)
-                .foregroundStyle(alert ?? .secondary)
+                .foregroundStyle(alert ?? .primary.opacity(0.85))
                 .fontWeight(alert == nil ? .regular : .semibold)
                 .lineLimit(1)
         }
-        .font(.system(size: 10))
+        .font(.system(size: 10).monospacedDigit())
         .frame(maxWidth: .infinity, alignment: .leading)
-    }
-
-    /// - Parameter segments: optional breakdown of the filled part, as
-    ///   (fraction of the whole bar, opacity) pairs drawn left to right.
-    private func gaugeRow(title: String, symbol: String, detail: String, fraction: Double, tint: Color,
-                          segments: [(fraction: Double, opacity: Double)]? = nil) -> some View {
-        VStack(alignment: .leading, spacing: 3) {
-            HStack {
-                Image(systemName: symbol)
-                    .font(.system(size: 11, weight: .medium))
-                    .foregroundStyle(tint)
-                    .frame(width: 14)
-                Text(title).font(.system(size: 12, weight: .semibold))
-                Spacer()
-                Text(detail).font(.system(size: 11)).foregroundStyle(.secondary)
-            }
-            GeometryReader { geo in
-                ZStack(alignment: .leading) {
-                    Rectangle().fill(.quaternary)
-                    if let segments {
-                        HStack(spacing: 0) {
-                            ForEach(Array(segments.enumerated()), id: \.offset) { _, segment in
-                                Rectangle()
-                                    .fill(tint.opacity(segment.opacity))
-                                    .frame(width: max(0, min(1, segment.fraction)) * geo.size.width)
-                            }
-                        }
-                    } else {
-                        Rectangle()
-                            .fill(tint)
-                            .frame(width: max(0, min(1, fraction)) * geo.size.width)
-                    }
-                }
-                .clipShape(RoundedRectangle(cornerRadius: 3))
-            }
-            .frame(height: 6)
-            .animation(.easeOut(duration: 0.3), value: fraction)
-        }
     }
 
     private var controls: some View {
@@ -323,34 +339,44 @@ struct ContentView: View {
     }
 
     private var processRows: some View {
-        ScrollView {
+        let groups = groupByApp ? self.groups : []
+        let flat = groupByApp ? [] : Array(sortMembers(filteredProcesses).prefix(60))
+        // Bars compare rows with each other. CPU keeps a 25% floor so that
+        // an idle machine doesn't draw its busiest 1% as a full bar.
+        let scale: Double = switch sortBy {
+        case .cpu: max(25, groups.first?.cpu ?? flat.first?.cpu ?? 0)
+        case .memory: Double(max(1, groups.first?.memory ?? flat.first?.memory ?? 0))
+        }
+        let share = { (cpu: Double, memory: UInt64) in
+            (sortBy == .cpu ? cpu : Double(memory)) / scale
+        }
+        return ScrollView {
             LazyVStack(spacing: 0) {
-                if groupByApp {
-                    ForEach(groups) { group in
-                        GroupRow(
-                            group: group,
-                            highlight: sortBy,
-                            isExpanded: expanded.contains(group.key),
-                            monitor: monitor,
-                            toggle: {
-                                if expanded.contains(group.key) {
-                                    expanded.remove(group.key)
-                                } else {
-                                    expanded.insert(group.key)
-                                }
-                            })
-                        if expanded.contains(group.key), group.members.count > 1 {
-                            ForEach(group.members) { proc in
-                                ProcessRow(proc: proc, highlight: sortBy, indented: true, monitor: monitor)
+                ForEach(groups) { group in
+                    GroupRow(
+                        group: group,
+                        highlight: sortBy,
+                        share: share(group.cpu, group.memory),
+                        isExpanded: expanded.contains(group.key),
+                        monitor: monitor,
+                        toggle: {
+                            if expanded.contains(group.key) {
+                                expanded.remove(group.key)
+                            } else {
+                                expanded.insert(group.key)
                             }
+                        })
+                    if expanded.contains(group.key), group.members.count > 1 {
+                        ForEach(group.members) { proc in
+                            ProcessRow(proc: proc, highlight: sortBy, share: 0, indented: true, monitor: monitor)
                         }
-                        Divider().opacity(0.4)
                     }
-                } else {
-                    ForEach(sortMembers(filteredProcesses).prefix(60)) { proc in
-                        ProcessRow(proc: proc, highlight: sortBy, indented: false, monitor: monitor)
-                        Divider().opacity(0.4)
-                    }
+                    Divider().opacity(0.4)
+                }
+                ForEach(flat) { proc in
+                    ProcessRow(proc: proc, highlight: sortBy, share: share(proc.cpu, proc.memory),
+                               indented: false, monitor: monitor)
+                    Divider().opacity(0.4)
                 }
             }
         }
@@ -442,11 +468,122 @@ private struct RowActions<Items: View>: View {
     }
 }
 
-private let rowHoverFill = Color.primary.opacity(0.07)
+/// Hover highlight plus a faint bar showing the row's share of whatever
+/// the list is sorted by.
+private struct RowBackground: View {
+    let share: Double
+    let tint: Color
+    let hovering: Bool
+
+    var body: some View {
+        GeometryReader { geo in
+            ZStack(alignment: .leading) {
+                Color.primary.opacity(hovering ? 0.07 : 0)
+                LinearGradient(colors: [tint.opacity(0.05), tint.opacity(0.22)],
+                               startPoint: .leading, endPoint: .trailing)
+                    .frame(width: max(0, min(1, share)) * geo.size.width)
+                    .animation(.easeOut(duration: 0.3), value: share)
+            }
+        }
+    }
+}
+
+/// Rounded card that holds one headline reading.
+private struct Tile<Content: View>: View {
+    @ViewBuilder let content: () -> Content
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 6, content: content)
+            .padding(10)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .background(RoundedRectangle(cornerRadius: 10).fill(Color.primary.opacity(0.055)))
+            .overlay(RoundedRectangle(cornerRadius: 10).strokeBorder(Color.primary.opacity(0.07)))
+    }
+}
+
+private struct TileTitle: View {
+    let title: String
+    let symbol: String
+    let tint: Color
+
+    var body: some View {
+        HStack(spacing: 5) {
+            Image(systemName: symbol)
+                .font(.system(size: 10.5, weight: .semibold))
+                .foregroundStyle(tint)
+            Text(title)
+                .font(.system(size: 11, weight: .semibold))
+                .foregroundStyle(.secondary)
+        }
+    }
+}
+
+private struct BigPercent: View {
+    let value: Double
+
+    var body: some View {
+        let whole = Int(value.rounded())
+        HStack(alignment: .firstTextBaseline, spacing: 1) {
+            Text("\(whole)")
+                .font(.system(size: 28, weight: .semibold, design: .rounded).monospacedDigit())
+                .contentTransition(.numericText())
+            Text("%")
+                .font(.system(size: 13, weight: .medium, design: .rounded))
+                .foregroundStyle(.secondary)
+        }
+        .fixedSize()
+        .animation(.snappy, value: whole)
+    }
+}
+
+/// CPU over the history window, newest at the right edge.
+private struct Sparkline: View {
+    let values: [Double]
+    let capacity: Int
+    let tint: Color
+
+    var body: some View {
+        GeometryReader { geo in
+            let w = geo.size.width
+            let h = geo.size.height - 1
+            // Scaled to its own peak (but never zoomed in past 30%), since
+            // this is about shape; the History tab has the honest axis.
+            let top = max(30, values.max() ?? 0)
+            let point = { (i: Int) in
+                CGPoint(x: w - CGFloat(values.count - 1 - i) / CGFloat(max(1, capacity - 1)) * w,
+                        y: h - CGFloat(values[i] / top) * h + 0.5)
+            }
+            let line = Path { path in
+                for i in values.indices {
+                    if i == 0 { path.move(to: point(i)) } else { path.addLine(to: point(i)) }
+                }
+            }
+            ZStack {
+                Path { path in
+                    path.move(to: CGPoint(x: 0, y: h + 0.5))
+                    path.addLine(to: CGPoint(x: w, y: h + 0.5))
+                }
+                .stroke(Color.primary.opacity(0.1), lineWidth: 1)
+                if values.count > 1 {
+                    Path { path in
+                        path.addPath(line)
+                        path.addLine(to: CGPoint(x: w, y: h + 0.5))
+                        path.addLine(to: CGPoint(x: point(0).x, y: h + 0.5))
+                        path.closeSubpath()
+                    }
+                    .fill(LinearGradient(colors: [tint.opacity(0.4), tint.opacity(0.03)],
+                                         startPoint: .top, endPoint: .bottom))
+                    line.stroke(tint, style: StrokeStyle(lineWidth: 1.5, lineCap: .round, lineJoin: .round))
+                }
+            }
+        }
+    }
+}
 
 private struct GroupRow: View {
     let group: ProcessGroup
     let highlight: SortKey
+    let share: Double
     let isExpanded: Bool
     let monitor: SystemMonitor
     let toggle: () -> Void
@@ -482,7 +619,7 @@ private struct GroupRow: View {
         .font(.system(size: 11).monospacedDigit())
         .padding(.horizontal, 12)
         .padding(.vertical, 4)
-        .background(hovering ? rowHoverFill : .clear)
+        .background(RowBackground(share: share, tint: highlight == .cpu ? .blue : .green, hovering: hovering))
         .contentShape(Rectangle())
         .onTapGesture { if expandable { toggle() } }
         .onHover { hovering = $0 }
@@ -507,6 +644,7 @@ private struct GroupRow: View {
 private struct ProcessRow: View {
     let proc: ProcessSample
     let highlight: SortKey
+    let share: Double
     let indented: Bool
     let monitor: SystemMonitor
 
@@ -533,7 +671,7 @@ private struct ProcessRow: View {
         .padding(.leading, indented ? 26 : 0)
         .padding(.horizontal, 12)
         .padding(.vertical, 4)
-        .background(hovering ? rowHoverFill : .clear)
+        .background(RowBackground(share: share, tint: highlight == .cpu ? .blue : .green, hovering: hovering))
         .contentShape(Rectangle())
         .onHover { hovering = $0 }
         .contextMenu { actions }
