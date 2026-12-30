@@ -46,6 +46,7 @@ enum Main {
         let stats = SystemStats()
         let sampler = ProcessSampler()
         _ = stats.cpu()
+        _ = stats.health()
         _ = sampler.sample()
         Thread.sleep(forTimeInterval: 2)
 
@@ -54,6 +55,12 @@ enum Main {
         print(String(format: "CPU: %.1f%% (user %.1f%%, sys %.1f%%)", cpu.total, cpu.user, cpu.system))
         print("Memory: \(SystemMonitor.gigabytes(mem.available)) available of \(SystemMonitor.gigabytes(mem.total)) " +
               "(app \(SystemMonitor.gigabytes(mem.appMemory)), wired \(SystemMonitor.gigabytes(mem.wired)), compressed \(SystemMonitor.gigabytes(mem.compressed)), free \(SystemMonitor.gigabytes(mem.free)))")
+
+        let health = stats.health()
+        print("Pressure: \(health.pressure.label) · swap \(SystemMonitor.gigabytes(health.swapUsed)) used " +
+              "(in \(SystemMonitor.rate(health.swapInRate)), out \(SystemMonitor.rate(health.swapOutRate)))")
+        print("Thermal: \(health.thermal.label) · disk read \(SystemMonitor.rate(health.diskReadRate)), " +
+              "write \(SystemMonitor.rate(health.diskWriteRate))")
 
         let procs = sampler.sample().sorted { $0.cpu > $1.cpu }
         print("\n\(procs.count) processes; top 15 by CPU:")

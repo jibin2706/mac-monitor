@@ -117,7 +117,40 @@ struct ContentView: View {
                     .foregroundStyle(.tertiary)
             }
             .padding(.top, -6)
+            healthGrid
         }
+    }
+
+    /// Pressure, swap, thermal and disk: quiet when fine, coloured when not.
+    private var healthGrid: some View {
+        let h = monitor.health
+        let swapping = h.swapOutRate + h.swapInRate >= 1_048_576
+        return Grid(alignment: .leading, horizontalSpacing: 12, verticalSpacing: 3) {
+            GridRow {
+                healthItem("Pressure", h.pressure.label,
+                           alert: h.pressure == .critical ? .red : h.pressure == .warning ? .orange : nil)
+                healthItem("Swap", "\(SystemMonitor.gigabytes(h.swapUsed)) · in \(SystemMonitor.rate(h.swapInRate)) · out \(SystemMonitor.rate(h.swapOutRate))",
+                           alert: swapping ? .orange : nil)
+            }
+            GridRow {
+                healthItem("Thermal", h.thermal.label,
+                           alert: h.thermal == .critical ? .red : h.thermal == .serious ? .orange : nil)
+                healthItem("Disk", "read \(SystemMonitor.rate(h.diskReadRate)) · write \(SystemMonitor.rate(h.diskWriteRate))",
+                           alert: nil)
+            }
+        }
+    }
+
+    private func healthItem(_ label: String, _ value: String, alert: Color?) -> some View {
+        HStack(spacing: 4) {
+            Text(label).foregroundStyle(.tertiary)
+            Text(value)
+                .foregroundStyle(alert ?? .secondary)
+                .fontWeight(alert == nil ? .regular : .semibold)
+                .lineLimit(1)
+        }
+        .font(.system(size: 10))
+        .frame(maxWidth: .infinity, alignment: .leading)
     }
 
     private func gaugeRow(title: String, symbol: String, detail: String, fraction: Double, tint: Color) -> some View {

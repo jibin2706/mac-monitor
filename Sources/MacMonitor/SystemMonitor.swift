@@ -5,6 +5,7 @@ import SwiftUI
 final class SystemMonitor: ObservableObject {
     @Published var memory = MemoryStats()
     @Published var cpu = CPUStats()
+    @Published var health = HealthStats()
     @Published var processes: [ProcessSample] = []
 
     private let stats = SystemStats()
@@ -39,6 +40,7 @@ final class SystemMonitor: ObservableObject {
     func refresh() {
         memory = stats.memory()
         cpu = stats.cpu()
+        health = stats.health()
         if popoverVisible {
             processes = sampler.sample()
         }
@@ -54,6 +56,13 @@ final class SystemMonitor: ObservableObject {
 
     nonisolated static func gigabytes(_ bytes: UInt64) -> String {
         String(format: "%.1fG", Double(bytes) / 1_073_741_824)
+    }
+
+    nonisolated static func rate(_ bytesPerSecond: Double) -> String {
+        let kb = bytesPerSecond / 1024
+        if kb < 1 { return "0" }
+        if kb < 1024 { return String(format: "%.0f KB/s", kb) }
+        return String(format: "%.1f MB/s", kb / 1024)
     }
 
     nonisolated static func compactBytes(_ bytes: UInt64) -> String {

@@ -16,6 +16,9 @@ memory, Activity Monitor's definition). Click it for the details:
 - **CPU gauge** — total, with user/system split
 - **Memory gauge** — used (GB and %), available, and a breakdown line:
   app · wired · compressed · free
+- **Health line** — the signals raw percentages miss: memory pressure (the
+  kernel's own verdict), swap used and swap in/out rate, thermal state, and
+  whole-machine disk read/write throughput. Quiet when fine, coloured when not
 - **Process list, grouped by app** — all of Chrome's helpers roll up into
   one row with total CPU/memory and a count badge; click to expand the
   members. Uncheck *Group* for a flat per-process view
@@ -66,4 +69,5 @@ renders the popover offscreen to a PNG, with no Screen Recording permission
 needed.
 
 No dependencies; talks straight to the Mach host APIs (`host_statistics64`,
-`host_statistics`) and libproc (`proc_pid_rusage`, `proc_pidinfo`).
+`host_statistics`), libproc (`proc_pid_rusage`, `proc_pidinfo`), `sysctl`
+(memory pressure, swap) and IOKit (disk counters).
