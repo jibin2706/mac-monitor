@@ -69,7 +69,7 @@ struct HealthStats {
 
 /// Reads whole-machine memory and CPU figures from the Mach host APIs.
 final class SystemStats {
-    private var prevTicks: (user: UInt64, system: UInt64, idle: UInt64, nice: UInt64)?
+    private var prevTicks: (user: UInt32, system: UInt32, idle: UInt32, nice: UInt32)?
     private var prevCounters: (ns: UInt64, swapIn: UInt64, swapOut: UInt64, diskRead: UInt64, diskWrite: UInt64)?
 
     private func vmStatistics() -> vm_statistics64_data_t? {
@@ -187,11 +187,13 @@ final class SystemStats {
         }
         guard kr == KERN_SUCCESS else { return CPUStats() }
 
+        // Kept at the kernel's 32 bits: these counters wrap after weeks of
+        // uptime, and `&-` only gives the right difference at their own width.
         let ticks = (
-            user: UInt64(info.cpu_ticks.0),
-            system: UInt64(info.cpu_ticks.1),
-            idle: UInt64(info.cpu_ticks.2),
-            nice: UInt64(info.cpu_ticks.3))
+            user: info.cpu_ticks.0,
+            system: info.cpu_ticks.1,
+            idle: info.cpu_ticks.2,
+            nice: info.cpu_ticks.3)
         defer { prevTicks = ticks }
         guard let prev = prevTicks else { return CPUStats() }
 
