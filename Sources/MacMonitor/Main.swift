@@ -45,15 +45,21 @@ enum Main {
     private static func runSnapshot(to path: String) {
         NSApplication.shared.setActivationPolicy(.accessory)
         let monitor = SystemMonitor()
-        let host = NSHostingView(rootView: ContentView(monitor: monitor)
+        let args = CommandLine.arguments
+        func option(_ name: String) -> String? {
+            args.firstIndex(of: name).flatMap { $0 + 1 < args.count ? args[$0 + 1] : nil }
+        }
+        let pane = Pane.allCases.first { "\($0)" == option("--pane") } ?? .now
+        // Default is long enough for one timer tick, so rates have a baseline.
+        let wait = option("--wait").flatMap(Double.init) ?? 6
+        let host = NSHostingView(rootView: ContentView(monitor: monitor, pane: pane)
             .background(Color(nsColor: .windowBackgroundColor)))
         let window = NSWindow(contentRect: .zero, styleMask: [.borderless], backing: .buffered, defer: false)
         window.contentView = host
         window.setContentSize(host.fittingSize)
         window.setFrameOrigin(NSPoint(x: -10_000, y: -10_000))
         window.orderFront(nil)
-        // Long enough for the follow-up sample that gives per-process CPU a baseline.
-        RunLoop.main.run(until: Date().addingTimeInterval(2.5))
+        RunLoop.main.run(until: Date().addingTimeInterval(wait))
 
         host.layoutSubtreeIfNeeded()
         guard let rep = host.bitmapImageRepForCachingDisplay(in: host.bounds),

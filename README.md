@@ -19,11 +19,16 @@ memory, Activity Monitor's definition). Click it for the details:
 - **Health line** — the signals raw percentages miss: memory pressure (the
   kernel's own verdict), swap used and swap in/out rate, thermal state, and
   whole-machine disk read/write throughput. Quiet when fine, coloured when not
+- **Last 10 min** — a scrubbable CPU chart of the past ten minutes with the
+  slow stretches shaded. Hover any moment to see its health signals and the
+  heaviest apps at that time, so a spike that already ended can still be
+  explained. Kept in memory only (120 samples)
 - **Slowdown log** — when CPU (≥ 80%), memory pressure, swapping (≥ 2 MB/s)
   or thermal state stays bad for more than 10 seconds, one line is appended
   to `~/Library/Logs/MacMonitor/incidents.jsonl`: when, how long, what
   tripped, the peaks, and the apps responsible. `MacMonitor --incidents`
-  prints it in plain English. The file is capped at 1 MB
+  prints it in plain English, and the *Slowdowns* tab lists the latest 20.
+  The file is capped at 1 MB
 - **Process list, grouped by app** — all of Chrome's helpers roll up into
   one row with total CPU/memory and a count badge; click to expand the
   members. Apps go by their real names ("Visual Studio Code", not "Code"),
@@ -34,8 +39,12 @@ memory, Activity Monitor's definition). Click it for the details:
 - **Kill from the list** — right-click a row: Quit (SIGTERM) or Force Kill
   (SIGKILL); on a group row it targets the whole app
 - **Real app icons** on every row, resolved from the process's .app bundle
-- **Lean** — ~0.2% CPU and ~16 MB RAM while idle; the expensive per-process
-  sampling only runs while the popover is open. Refreshes every 5 s
+- **Lean** — with the popover closed, about 0.9% of one core (0.1% of an
+  8-core machine) and a 24 MB footprint, measured over 3 minutes; that is
+  roughly 10% more CPU and 2 MB more than before history and logging
+  existed. Refreshes every 5 s; the per-process pass (~10 ms) runs on
+  alternate ticks while the machine is calm and every tick once something
+  looks elevated
 
 ## Reading the numbers
 
@@ -52,7 +61,9 @@ memory, Activity Monitor's definition). Click it for the details:
   with VS Code
 - Processes owned by other users (root daemons) are listed by name with
   blank stats — reading their counters needs privileges an unsandboxed user
-  app doesn't have; killing them fails silently for the same reason
+  app doesn't have; killing them fails silently for the same reason. Their
+  combined load still shows up, as "Kernel and root daemons" in the history
+  and the slowdown log: machine CPU minus everything that could be read
 
 ## Build & run
 
@@ -78,7 +89,8 @@ swift run MacMonitor --snapshot popover.png
 ```
 
 renders the popover offscreen to a PNG, with no Screen Recording permission
-needed.
+needed. Add `--pane history` or `--pane slowdowns` for the other tabs and
+`--wait 60` to let history accumulate first.
 
 No dependencies; talks straight to the Mach host APIs (`host_statistics64`,
 `host_statistics`), libproc (`proc_pid_rusage`, `proc_pidinfo`), `sysctl`

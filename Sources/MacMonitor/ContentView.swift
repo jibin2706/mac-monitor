@@ -5,6 +5,12 @@ enum SortKey: String, CaseIterable {
     case memory = "Memory"
 }
 
+enum Pane: String, CaseIterable {
+    case now = "Now"
+    case history = "Last 10 min"
+    case slowdowns = "Slowdowns"
+}
+
 @MainActor
 func kill(pids: [Int32], signal: Int32, thenRefresh monitor: SystemMonitor) {
     for pid in pids {
@@ -18,10 +24,16 @@ func kill(pids: [Int32], signal: Int32, thenRefresh monitor: SystemMonitor) {
 
 struct ContentView: View {
     @ObservedObject var monitor: SystemMonitor
+    @State private var pane: Pane
     @State private var sortBy: SortKey = .cpu
     @State private var filter = ""
     @State private var expanded: Set<GroupKey> = []
     @AppStorage("groupByApp") private var groupByApp = true
+
+    init(monitor: SystemMonitor, pane: Pane = .now) {
+        self.monitor = monitor
+        _pane = State(initialValue: pane)
+    }
 
     private var filteredProcesses: [ProcessSample] {
         guard !filter.isEmpty else { return monitor.processes }
@@ -55,11 +67,31 @@ struct ContentView: View {
             header
                 .padding(12)
             Divider()
-            controls
-                .padding(.horizontal, 12)
-                .padding(.vertical, 8)
+            Picker("", selection: $pane) {
+                ForEach(Pane.allCases, id: \.self) { Text($0.rawValue) }
+            }
+            .pickerStyle(.segmented)
+            .labelsHidden()
+            .padding(.horizontal, 12)
+            .padding(.vertical, 8)
             Divider()
-            processList
+            Group {
+                switch pane {
+                case .now:
+                    VStack(spacing: 0) {
+                        controls
+                            .padding(.horizontal, 12)
+                            .padding(.vertical, 8)
+                        Divider()
+                        processList
+                    }
+                case .history:
+                    HistoryView(entries: monitor.history.elements, capacity: monitor.history.capacity)
+                case .slowdowns:
+                    IncidentsView(incidents: monitor.incidents.recent)
+                }
+            }
+            .frame(height: 360)
             Divider()
             footer
                 .padding(.horizontal, 12)
@@ -117,7 +149,7 @@ struct ContentView: View {
             GridRow {
                 healthItem("Thermal", h.thermal.label,
                            alert: h.thermal == .critical ? .red : h.thermal == .serious ? .orange : nil)
-                healthItem("Disk", "read \(SystemMonitor.rate(h.diskReadRate)) · write \(SystemMonitor.rate(h.diskWriteRate))",
+                healthItem("Disk", "R \(SystemMonitor.rate(h.diskReadRate)) · W \(SystemMonitor.rate(h.diskWriteRate))",
                            alert: nil)
             }
         }
@@ -211,14 +243,22 @@ struct ContentView: View {
                 }
             }
         }
-        .frame(height: 320)
     }
 
     private var footer: some View {
         HStack {
-            Text("\(monitor.processes.count) processes · refreshes every 5s")
-                .font(.system(size: 10))
-                .foregroundStyle(.secondary)
+            if monitor.incidents.isOngoing {
+                Image(systemName: "exclamationmark.triangle.fill")
+                    .font(.system(size: 10))
+                    .foregroundStyle(.orange)
+                Text("Slowdown in progress, being logged")
+                    .font(.system(size: 10))
+                    .foregroundStyle(.secondary)
+            } else {
+                Text("\(monitor.processes.count) processes · refreshes every 5s")
+                    .font(.system(size: 10))
+                    .foregroundStyle(.secondary)
+            }
             Spacer()
             Button("Quit") { NSApp.terminate(nil) }
                 .font(.system(size: 11))
