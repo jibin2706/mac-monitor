@@ -39,12 +39,10 @@ memory, Activity Monitor's definition). Click it for the details:
 - **Kill from the list** — right-click a row: Quit (SIGTERM) or Force Kill
   (SIGKILL); on a group row it targets the whole app
 - **Real app icons** on every row, resolved from the process's .app bundle
-- **Lean** — with the popover closed, about 0.9% of one core (0.1% of an
-  8-core machine) and a 24 MB footprint, measured over 3 minutes; that is
-  roughly 10% more CPU and 2 MB more than before history and logging
-  existed. Refreshes every 5 s; the per-process pass (~10 ms) runs on
-  alternate ticks while the machine is calm and every tick once something
-  looks elevated
+- **Lean** — barely registers in Activity Monitor while idle. Refreshes
+  every 5 s; the per-process pass runs on alternate ticks while the machine
+  is calm and every tick once something looks elevated, and the popover is
+  only updated while it is open
 
 ## Reading the numbers
 
