@@ -9,6 +9,14 @@ enum Pane: String, CaseIterable {
     case now = "Now"
     case history = "Last 10 min"
     case slowdowns = "Slowdowns"
+
+    var symbol: String {
+        switch self {
+        case .now: "bolt.fill"
+        case .history: "chart.xyaxis.line"
+        case .slowdowns: "tortoise.fill"
+        }
+    }
 }
 
 @MainActor
@@ -29,6 +37,7 @@ struct ContentView: View {
     @State private var filter = ""
     @State private var expanded: Set<GroupKey> = []
     @FocusState private var filterFocused: Bool
+    @Namespace private var tabNamespace
     @AppStorage("groupByApp") private var groupByApp = true
 
     init(monitor: SystemMonitor, pane: Pane = .now) {
@@ -68,12 +77,8 @@ struct ContentView: View {
             header
                 .padding(12)
             Divider()
-            Picker("", selection: $pane) {
-                ForEach(Pane.allCases, id: \.self) { Text($0.rawValue) }
-            }
-            .pickerStyle(.segmented)
-            .labelsHidden()
-            .padding(.horizontal, 12)
+            tabs
+                .padding(.horizontal, 12)
             .padding(.vertical, 8)
             Divider()
             Group {
@@ -114,6 +119,45 @@ struct ContentView: View {
             }
             healthGrid
         }
+    }
+
+    /// Icon tabs with a pill that slides to the selected one. Slowdowns
+    /// shows a dot while one is being logged.
+    private var tabs: some View {
+        HStack(spacing: 2) {
+            ForEach(Array(Pane.allCases.enumerated()), id: \.element) { index, target in
+                let selected = pane == target
+                Button { pane = target } label: {
+                    HStack(spacing: 5) {
+                        Image(systemName: target.symbol)
+                            .font(.system(size: 10, weight: .semibold))
+                            .foregroundStyle(selected ? AnyShapeStyle(Color.accentColor) : AnyShapeStyle(.tertiary))
+                        Text(target.rawValue)
+                            .font(.system(size: 11.5, weight: selected ? .semibold : .regular))
+                        if target == .slowdowns, monitor.incidents.isOngoing {
+                            Circle().fill(.orange).frame(width: 6, height: 6)
+                        }
+                    }
+                    .foregroundStyle(selected ? .primary : .secondary)
+                    .frame(maxWidth: .infinity)
+                    .padding(.vertical, 5)
+                    .background {
+                        if selected {
+                            RoundedRectangle(cornerRadius: 6)
+                                .fill(Color.primary.opacity(0.13))
+                                .shadow(color: .black.opacity(0.15), radius: 1, y: 0.5)
+                                .matchedGeometryEffect(id: "selection", in: tabNamespace)
+                        }
+                    }
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .help("\(target.rawValue) (⌘\(index + 1))")
+            }
+        }
+        .padding(2)
+        .background(RoundedRectangle(cornerRadius: 8).fill(Color.primary.opacity(0.055)))
+        .animation(.snappy(duration: 0.25), value: pane)
     }
 
     private var cpuTint: Color {
