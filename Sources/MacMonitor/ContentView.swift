@@ -482,16 +482,28 @@ struct EmptyState: View {
 private struct UsageColumns: View {
     let cpu: Double
     let memory: UInt64
+    /// False for processes this app isn't allowed to read: a dash then,
+    /// because "0.0%" would claim they are idle.
+    let measured: Bool
     let highlight: SortKey?
 
     var body: some View {
-        Text(String(format: "%.1f%%", cpu))
-            .foregroundStyle(cpu >= 50 ? AnyShapeStyle(.red) : cpu >= 25 ? AnyShapeStyle(.orange)
-                             : highlight == .cpu ? AnyShapeStyle(.primary) : AnyShapeStyle(.secondary))
-            .frame(width: 58, alignment: .trailing)
-        Text(SystemMonitor.compactBytes(memory))
-            .foregroundStyle(highlight == .memory ? .primary : .secondary)
-            .frame(width: 76, alignment: .trailing)
+        if measured {
+            Text(String(format: "%.1f%%", cpu))
+                .foregroundStyle(cpu >= 50 ? AnyShapeStyle(.red) : cpu >= 25 ? AnyShapeStyle(.orange)
+                                 : highlight == .cpu ? AnyShapeStyle(.primary) : AnyShapeStyle(.secondary))
+                .frame(width: 58, alignment: .trailing)
+            Text(SystemMonitor.compactBytes(memory))
+                .foregroundStyle(highlight == .memory ? .primary : .secondary)
+                .frame(width: 76, alignment: .trailing)
+        } else {
+            Group {
+                Text("—").frame(width: 58, alignment: .trailing)
+                Text("—").frame(width: 76, alignment: .trailing)
+            }
+            .foregroundStyle(.tertiary)
+            .help("Owned by another user (usually a system daemon), so macOS won't let MacMonitor read its usage.")
+        }
     }
 }
 
@@ -658,7 +670,7 @@ private struct GroupRow: View {
             }
             Spacer(minLength: 4)
             if hovering { RowActions { actions } }
-            UsageColumns(cpu: group.cpu, memory: group.memory, highlight: highlight)
+            UsageColumns(cpu: group.cpu, memory: group.memory, measured: group.measured, highlight: highlight)
         }
         .font(.system(size: 11).monospacedDigit())
         .padding(.horizontal, 12)
@@ -709,7 +721,8 @@ private struct ProcessRow: View {
                 .foregroundStyle(.tertiary)
             Spacer(minLength: 4)
             if hovering { RowActions { actions } }
-            UsageColumns(cpu: proc.cpu, memory: proc.memory, highlight: indented ? nil : highlight)
+            UsageColumns(cpu: proc.cpu, memory: proc.memory, measured: proc.measured,
+                         highlight: indented ? nil : highlight)
         }
         .font(.system(size: 11).monospacedDigit())
         .padding(.leading, indented ? 26 : 0)

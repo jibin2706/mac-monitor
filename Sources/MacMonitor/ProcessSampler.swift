@@ -16,6 +16,10 @@ struct ProcessSample: Identifiable {
     let memory: UInt64
     /// Bytes read from plus written to disk per second over the sample interval.
     let diskRate: Double
+    /// False when the counters couldn't be read (another user's process,
+    /// such as a root daemon). The three figures above are then zero for
+    /// want of a number, not because the process is idle.
+    let measured: Bool
 
     /// Set for something run from a shell (a dev server, a build, a script):
     /// the name of the command, which gets its own group instead of
@@ -45,6 +49,8 @@ struct ProcessGroup: Identifiable {
     let cpu: Double
     let memory: UInt64
     let diskRate: Double
+    /// False when none of the members could be read, so the totals say nothing.
+    let measured: Bool
     var members: [ProcessSample]
 
     var id: GroupKey { key }
@@ -55,14 +61,16 @@ struct ProcessGroup: Identifiable {
             var cpu = 0.0
             var memory: UInt64 = 0
             var diskRate = 0.0
+            var measured = false
             for m in members {
                 cpu += m.cpu
                 memory += m.memory
                 diskRate += m.diskRate
+                measured = measured || m.measured
             }
             return ProcessGroup(
                 key: key, name: members[0].groupName, path: members[0].groupPath,
-                cpu: cpu, memory: memory, diskRate: diskRate, members: members)
+                cpu: cpu, memory: memory, diskRate: diskRate, measured: measured, members: members)
         }
     }
 }
@@ -209,7 +217,7 @@ final class ProcessSampler {
             results.append(ProcessSample(
                 pid: pid, responsiblePid: identity.responsiblePid,
                 name: identity.name, path: identity.path,
-                cpu: cpuPercent, memory: footprint, diskRate: diskRate))
+                cpu: cpuPercent, memory: footprint, diskRate: diskRate, measured: haveInfo))
         }
 
         // Group naming needs every identity resolved, hence a second pass.
