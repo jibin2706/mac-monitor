@@ -7,10 +7,35 @@ enum Main {
         let args = CommandLine.arguments
         if args.contains("--sample") {
             runTextSample()
+        } else if args.contains("--incidents") {
+            printIncidents()
         } else if let i = args.firstIndex(of: "--snapshot"), i + 1 < args.count {
             MainActor.assumeIsolated { runSnapshot(to: args[i + 1]) }
         } else {
             MacMonitorApp.main()
+        }
+    }
+
+    /// The slowdown log in plain English, oldest first.
+    private static func printIncidents() {
+        let incidents = IncidentRecorder.load()
+        guard !incidents.isEmpty else {
+            print("No slowdowns logged yet (\(IncidentRecorder.logURL.path)).")
+            return
+        }
+        let when = DateFormatter()
+        when.dateFormat = "EEE d MMM HH:mm:ss"
+        for incident in incidents {
+            print("\(when.string(from: incident.start))  \(incident.durationText)  \(incident.headline)")
+            for c in incident.culprits {
+                print(String(format: "    %-32s %5.1f%% CPU  %@%@", (c.name as NSString).utf8String!, c.cpu,
+                             SystemMonitor.compactBytes(c.memory),
+                             c.diskRate >= 1_048_576 ? "  disk \(SystemMonitor.rate(c.diskRate))" : ""))
+            }
+            if incident.unattributedCPU >= 5 {
+                print(String(format: "    %-32s %5.1f%% CPU",
+                             ("(kernel and root daemons)" as NSString).utf8String!, incident.unattributedCPU))
+            }
         }
     }
 

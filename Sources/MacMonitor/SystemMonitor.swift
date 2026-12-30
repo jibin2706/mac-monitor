@@ -8,11 +8,14 @@ final class SystemMonitor: ObservableObject {
     @Published var health = HealthStats()
     @Published var processes: [ProcessSample] = []
 
-    static let refreshInterval: TimeInterval = 5
+    nonisolated static let refreshInterval: TimeInterval = 5
 
     /// The last 10 minutes, one entry per timer tick. Deliberately not
     /// @Published: it changes on every tick anyway, alongside `cpu`.
     private(set) var history = RingBuffer<HistoryEntry>(capacity: Int(600 / refreshInterval))
+
+    /// Turns sustained trouble in the history into logged incidents.
+    let incidents = IncidentRecorder()
 
     private let stats = SystemStats()
     private let sampler = ProcessSampler()
@@ -63,13 +66,15 @@ final class SystemMonitor: ObservableObject {
     private func timerFired() {
         tick += 1
         refresh(sampleProcesses: nil)
-        history.append(HistoryEntry(
+        let entry = HistoryEntry(
             time: Date(),
             cpu: cpu.total,
             memoryUsedFraction: memory.usedFraction,
             health: health,
             culprits: lastCulprits,
-            unattributedCPU: lastUnattributedCPU))
+            unattributedCPU: lastUnattributedCPU)
+        history.append(entry)
+        incidents.record(entry)
     }
 
     /// - Parameter sampleProcesses: nil lets the monitor decide. Walking

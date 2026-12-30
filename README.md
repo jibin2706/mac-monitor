@@ -19,6 +19,11 @@ memory, Activity Monitor's definition). Click it for the details:
 - **Health line** — the signals raw percentages miss: memory pressure (the
   kernel's own verdict), swap used and swap in/out rate, thermal state, and
   whole-machine disk read/write throughput. Quiet when fine, coloured when not
+- **Slowdown log** — when CPU (≥ 80%), memory pressure, swapping (≥ 2 MB/s)
+  or thermal state stays bad for more than 10 seconds, one line is appended
+  to `~/Library/Logs/MacMonitor/incidents.jsonl`: when, how long, what
+  tripped, the peaks, and the apps responsible. `MacMonitor --incidents`
+  prints it in plain English. The file is capped at 1 MB
 - **Process list, grouped by app** — all of Chrome's helpers roll up into
   one row with total CPU/memory and a count badge; click to expand the
   members. Uncheck *Group* for a flat per-process view
