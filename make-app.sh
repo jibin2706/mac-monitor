@@ -10,6 +10,13 @@ rm -rf "$APP"
 mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
 
 cp .build/release/MacMonitor "$APP/Contents/MacOS/MacMonitor"
+# SwiftPM's default build system records the deployment target as the SDK
+# version, which makes macOS treat the app as built against an old SDK.
+# Restamp it with the SDK actually used.
+BIN="$APP/Contents/MacOS/MacMonitor"
+MINOS=$(vtool -show-build "$BIN" | awk '/minos/ {print $2}')
+vtool -set-build-version macos "$MINOS" "$(xcrun --show-sdk-version)" -replace -output "$BIN" "$BIN"
+
 cp assets/AppIcon.icns "$APP/Contents/Resources/AppIcon.icns"
 
 cat > "$APP/Contents/Info.plist" <<'EOF'
