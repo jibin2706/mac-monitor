@@ -8,41 +8,90 @@ final class SystemMonitor: ObservableObject {
     @Published var health = HealthStats()
     @Published var processes: [ProcessSample] = []
 
+    static let refreshInterval: TimeInterval = 5
+
+    /// The last 10 minutes, one entry per timer tick. Deliberately not
+    /// @Published: it changes on every tick anyway, alongside `cpu`.
+    private(set) var history = RingBuffer<HistoryEntry>(capacity: Int(600 / refreshInterval))
+
     private let stats = SystemStats()
     private let sampler = ProcessSampler()
     private var timer: Timer?
+    private var tick = 0
+
+    // Kept from the most recent process sample, whether or not it was published.
+    private var lastSamples: [ProcessSample] = []
+    private var lastSampleTime = Date.distantPast
+    private var lastCulprits: [Culprit] = []
+    private var lastUnattributedCPU = 0.0
+    /// Machine CPU readings since the last process sample, so the two can
+    /// be compared over the same stretch of time.
+    private var cpuSinceSample: [Double] = []
 
     init() {
-        refresh()
-        // Prime the tick counters so the second sample (2s in) shows real deltas.
-        let timer = Timer(timeInterval: 5.0, repeats: true) { [weak self] _ in
-            Task { @MainActor in self?.refresh() }
+        refresh()  // primes the delta baselines; the first real numbers come a tick later
+        let timer = Timer(timeInterval: Self.refreshInterval, repeats: true) { [weak self] _ in
+            Task { @MainActor in self?.timerFired() }
         }
         RunLoop.main.add(timer, forMode: .common)
         self.timer = timer
     }
 
-    /// True while the popover is open. Per-process sampling is by far the
-    /// most expensive part of a refresh, so it only runs while visible.
+    /// True while the popover is open, which is the only time the full
+    /// process list is published to the UI.
     var popoverVisible = false {
         didSet {
             guard popoverVisible, !oldValue else { return }
-            refresh()
-            // The first sample has no baseline for per-process CPU deltas;
-            // take a quick follow-up so real numbers appear within a second.
-            DispatchQueue.main.asyncAfter(deadline: .now() + 1.0) { [weak self] in
-                guard let self, self.popoverVisible else { return }
-                self.refresh()
+            // The background sample may be up to two ticks old; take a fresh
+            // one unless that would leave too short an interval for honest rates.
+            if Date().timeIntervalSince(lastSampleTime) >= 1 {
+                refresh()
+            } else {
+                processes = lastSamples
             }
         }
     }
 
-    func refresh() {
+    /// Something looks off, so it's worth paying for process detail every tick.
+    private var isElevated: Bool {
+        cpu.total >= 50
+            || health.pressure > .normal
+            || health.swapInRate + health.swapOutRate >= 1_048_576
+            || health.thermal.rawValue >= ProcessInfo.ThermalState.serious.rawValue
+    }
+
+    private func timerFired() {
+        tick += 1
+        refresh(sampleProcesses: nil)
+        history.append(HistoryEntry(
+            time: Date(),
+            cpu: cpu.total,
+            memoryUsedFraction: memory.usedFraction,
+            health: health,
+            culprits: lastCulprits,
+            unattributedCPU: lastUnattributedCPU))
+    }
+
+    /// - Parameter sampleProcesses: nil lets the monitor decide. Walking
+    ///   every process costs ~10 ms, by far the most expensive part of a
+    ///   refresh, so with the popover closed and the machine calm it runs
+    ///   on alternate ticks only.
+    func refresh(sampleProcesses: Bool? = true) {
         memory = stats.memory()
         cpu = stats.cpu()
         health = stats.health()
+        cpuSinceSample.append(cpu.total)
+
+        if sampleProcesses ?? (popoverVisible || isElevated || tick % 2 == 0) {
+            lastSamples = sampler.sample()
+            lastSampleTime = Date()
+            lastCulprits = Culprit.top(of: ProcessGroup.grouping(lastSamples))
+            let machineCPU = cpuSinceSample.reduce(0, +) / Double(cpuSinceSample.count)
+            cpuSinceSample.removeAll(keepingCapacity: true)
+            lastUnattributedCPU = max(0, machineCPU - lastSamples.reduce(0) { $0 + $1.cpu })
+        }
         if popoverVisible {
-            processes = sampler.sample()
+            processes = lastSamples
         }
     }
 

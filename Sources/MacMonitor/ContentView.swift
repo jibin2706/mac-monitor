@@ -16,17 +16,6 @@ func kill(pids: [Int32], signal: Int32, thenRefresh monitor: SystemMonitor) {
     }
 }
 
-struct ProcessGroup: Identifiable {
-    let key: Int32
-    let name: String
-    let path: String
-    let cpu: Double
-    let memory: UInt64
-    let members: [ProcessSample]
-
-    var id: Int32 { key }
-}
-
 struct ContentView: View {
     @ObservedObject var monitor: SystemMonitor
     @State private var sortBy: SortKey = .cpu
@@ -47,25 +36,16 @@ struct ContentView: View {
     }
 
     private var groups: [ProcessGroup] {
-        let byResponsible = Dictionary(grouping: filteredProcesses, by: \.responsiblePid)
-        var result = byResponsible.map { key, members in
-            // Name the group after the responsible (app) process itself; if it
-            // didn't match the filter / is gone, fall back to the biggest member.
-            let leader = members.first { $0.pid == key }
-                ?? members.max { $0.memory < $1.memory }!
-            return ProcessGroup(
-                key: key,
-                name: leader.name,
-                path: leader.path,
-                cpu: members.reduce(0) { $0 + $1.cpu },
-                memory: members.reduce(0) { $0 + $1.memory },
-                members: sortMembers(members))
-        }
+        var result = ProcessGroup.grouping(filteredProcesses)
         switch sortBy {
         case .cpu: result.sort { $0.cpu > $1.cpu }
         case .memory: result.sort { $0.memory > $1.memory }
         }
-        return Array(result.prefix(60))
+        return result.prefix(60).map { group in
+            var group = group
+            group.members = sortMembers(group.members)
+            return group
+        }
     }
 
     var body: some View {

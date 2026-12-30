@@ -14,8 +14,44 @@ struct ProcessSample: Identifiable {
     let cpu: Double
     /// Physical footprint in bytes (the number Activity Monitor's Memory column shows).
     let memory: UInt64
+    /// Bytes read from plus written to disk per second over the sample interval.
+    let diskRate: Double
 
     var id: Int32 { pid }
+}
+
+/// Processes rolled up under the app responsible for them.
+struct ProcessGroup: Identifiable {
+    let key: Int32
+    let name: String
+    let path: String
+    let cpu: Double
+    let memory: UInt64
+    let diskRate: Double
+    var members: [ProcessSample]
+
+    var id: Int32 { key }
+
+    /// Unsorted; members keep their input order.
+    static func grouping(_ processes: [ProcessSample]) -> [ProcessGroup] {
+        Dictionary(grouping: processes, by: \.responsiblePid).map { key, members in
+            // Name the group after the responsible (app) process itself; if it
+            // was filtered out / is gone, fall back to the biggest member.
+            let leader = members.first { $0.pid == key }
+                ?? members.max { $0.memory < $1.memory }!
+            var cpu = 0.0
+            var memory: UInt64 = 0
+            var diskRate = 0.0
+            for m in members {
+                cpu += m.cpu
+                memory += m.memory
+                diskRate += m.diskRate
+            }
+            return ProcessGroup(
+                key: key, name: leader.name, path: leader.path,
+                cpu: cpu, memory: memory, diskRate: diskRate, members: members)
+        }
+    }
 }
 
 /// Same relationship Activity Monitor groups by; private but stable API,
@@ -26,15 +62,26 @@ private let responsibleFor: (@convention(c) (pid_t) -> pid_t)? = {
     return unsafeBitCast(sym, to: (@convention(c) (pid_t) -> pid_t).self)
 }()
 
-/// Flat per-process sampler — every PID is its own row, nothing is grouped
-/// under a parent application the way Activity Monitor does it.
+/// Per-process sampler: one `ProcessSample` per PID, each tagged with the
+/// app responsible for it so callers can roll them up (`ProcessGroup`).
 final class ProcessSampler {
-    private var prevCPUTimeNs: [Int32: UInt64] = [:]
+    private var prevCounters: [Int32: (cpuNs: UInt64, diskBytes: UInt64)] = [:]
     private var prevSampleNs: UInt64 = 0
-    /// pid → (name, path), pruned to live pids each sample. Saves two
-    /// syscalls + string parsing per process per cycle; a recycled pid is
-    /// re-resolved because it drops out of the list when the old process dies.
-    private var nameCache: [Int32: (name: String, path: String)] = [:]
+
+    /// What never changes over a process's life, resolved once per pid and
+    /// pruned to live pids each sample (a recycled pid is re-resolved because
+    /// it drops out of the list when the old process dies). This is what
+    /// makes sampling cheap enough to run in the background: a steady-state
+    /// pass is one syscall per readable process and none for the rest.
+    private struct Identity {
+        let name: String
+        let path: String
+        let responsiblePid: Int32
+        /// False for other users' processes (root daemons etc.), whose
+        /// counters can't be read without privileges.
+        var readable: Bool
+    }
+    private var identities: [Int32: Identity] = [:]
     private let timebase: mach_timebase_info_data_t = {
         var tb = mach_timebase_info_data_t()
         mach_timebase_info(&tb)
@@ -60,62 +107,77 @@ final class ProcessSampler {
 
         var results: [ProcessSample] = []
         results.reserveCapacity(pidCount)
-        var seenTimes: [Int32: UInt64] = [:]
-        seenTimes.reserveCapacity(pidCount)
+        var counters: [Int32: (cpuNs: UInt64, diskBytes: UInt64)] = [:]
+        counters.reserveCapacity(pidCount)
+        var seen: [Int32: Identity] = [:]
+        seen.reserveCapacity(pidCount)
 
         for i in 0..<pidCount {
             let pid = pids[i]
             guard pid > 0 else { continue }
 
+            var identity = identities[pid] ?? {
+                let (name, path) = nameAndPath(for: pid)
+                var responsible = responsibleFor?(pid) ?? pid
+                if responsible <= 1 { responsible = pid }  // launchd/unknown: stand alone
+                return Identity(name: name, path: path, responsiblePid: responsible, readable: true)
+            }()
+
             var cpuTimeNs: UInt64 = 0
+            var diskBytes: UInt64 = 0
             var footprint: UInt64 = 0
             var haveInfo = false
 
-            var usage = rusage_info_current()
-            let kr = withUnsafeMutablePointer(to: &usage) {
-                $0.withMemoryRebound(to: rusage_info_t?.self, capacity: 1) {
-                    proc_pid_rusage(pid, RUSAGE_INFO_CURRENT, $0)
+            if identity.readable {
+                var usage = rusage_info_current()
+                let kr = withUnsafeMutablePointer(to: &usage) {
+                    $0.withMemoryRebound(to: rusage_info_t?.self, capacity: 1) {
+                        proc_pid_rusage(pid, RUSAGE_INFO_CURRENT, $0)
+                    }
                 }
-            }
-            if kr == 0 {
-                cpuTimeNs = machToNs(usage.ri_user_time + usage.ri_system_time)
-                footprint = usage.ri_phys_footprint
-                haveInfo = true
-            } else {
-                var ti = proc_taskinfo()
-                let n = proc_pidinfo(pid, PROC_PIDTASKINFO, 0, &ti, Int32(MemoryLayout<proc_taskinfo>.size))
-                if n == Int32(MemoryLayout<proc_taskinfo>.size) {
-                    cpuTimeNs = machToNs(ti.pti_total_user + ti.pti_total_system)
-                    footprint = ti.pti_resident_size
+                if kr == 0 {
+                    cpuTimeNs = machToNs(usage.ri_user_time + usage.ri_system_time)
+                    diskBytes = usage.ri_diskio_bytesread + usage.ri_diskio_byteswritten
+                    footprint = usage.ri_phys_footprint
                     haveInfo = true
+                } else {
+                    var ti = proc_taskinfo()
+                    let n = proc_pidinfo(pid, PROC_PIDTASKINFO, 0, &ti, Int32(MemoryLayout<proc_taskinfo>.size))
+                    if n == Int32(MemoryLayout<proc_taskinfo>.size) {
+                        cpuTimeNs = machToNs(ti.pti_total_user + ti.pti_total_system)
+                        footprint = ti.pti_resident_size
+                        haveInfo = true
+                    }
                 }
+                // Permission failures are permanent; stop asking. Anything
+                // else (the process just exited) sorts itself out next pass.
+                if !haveInfo, errno == EPERM { identity.readable = false }
             }
-            // Stats calls fail for other users' processes (root daemons etc.)
-            // without privileges — keep the row so the listing stays complete.
+            seen[pid] = identity
+
+            // Unreadable processes keep a row so the listing stays complete.
             var cpuPercent = 0.0
+            var diskRate = 0.0
             if haveInfo {
-                seenTimes[pid] = cpuTimeNs
-                if elapsedNs > 0, let prev = prevCPUTimeNs[pid], cpuTimeNs >= prev {
-                    cpuPercent = Double(cpuTimeNs - prev) / (Double(elapsedNs) * coreCount) * 100
+                counters[pid] = (cpuTimeNs, diskBytes)
+                if elapsedNs > 0, let prev = prevCounters[pid] {
+                    if cpuTimeNs >= prev.cpuNs {
+                        cpuPercent = Double(cpuTimeNs - prev.cpuNs) / (Double(elapsedNs) * coreCount) * 100
+                    }
+                    if diskBytes >= prev.diskBytes {
+                        diskRate = Double(diskBytes - prev.diskBytes) / (Double(elapsedNs) / 1e9)
+                    }
                 }
             }
 
-            var responsible = responsibleFor?(pid) ?? pid
-            if responsible <= 1 { responsible = pid }  // launchd/unknown: stand alone
-
-            let (name, path) = nameCache[pid] ?? {
-                let resolved = nameAndPath(for: pid)
-                nameCache[pid] = resolved
-                return resolved
-            }()
             results.append(ProcessSample(
-                pid: pid, responsiblePid: responsible,
-                name: name, path: path, cpu: cpuPercent, memory: footprint))
+                pid: pid, responsiblePid: identity.responsiblePid,
+                name: identity.name, path: identity.path,
+                cpu: cpuPercent, memory: footprint, diskRate: diskRate))
         }
 
-        prevCPUTimeNs = seenTimes
-        let livePids = Set(results.map(\.pid))
-        nameCache = nameCache.filter { livePids.contains($0.key) }
+        prevCounters = counters
+        identities = seen
         return results
     }
 

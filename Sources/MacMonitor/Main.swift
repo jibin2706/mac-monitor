@@ -62,31 +62,29 @@ enum Main {
         print("Thermal: \(health.thermal.label) · disk read \(SystemMonitor.rate(health.diskReadRate)), " +
               "write \(SystemMonitor.rate(health.diskWriteRate))")
 
+        let started = DispatchTime.now().uptimeNanoseconds
         let procs = sampler.sample().sorted { $0.cpu > $1.cpu }
-        print("\n\(procs.count) processes; top 15 by CPU:")
+        let sampleMs = Double(DispatchTime.now().uptimeNanoseconds - started) / 1e6
+        print(String(format: "\n%d processes (sampled in %.1f ms); top 15 by CPU:", procs.count, sampleMs))
         for p in procs.prefix(15) {
             print(String(format: "%6d  %-32s %6.1f%%  %@", p.pid,
                          (p.name as NSString).utf8String!, p.cpu,
                          SystemMonitor.compactBytes(p.memory)))
         }
 
-        var groups: [(name: String, count: Int, cpu: Double, mem: UInt64)] = []
-        for (key, members) in Dictionary(grouping: procs, by: \.responsiblePid) {
-            let leader = members.first { $0.pid == key } ?? members[0]
-            var cpu = 0.0
-            var mem: UInt64 = 0
-            for m in members {
-                cpu += m.cpu
-                mem += m.memory
-            }
-            groups.append((leader.name, members.count, cpu, mem))
-        }
-        groups.sort { $0.mem > $1.mem }
+        let groups = ProcessGroup.grouping(procs).sorted { $0.memory > $1.memory }
         print("\n\(groups.count) app groups; top 10 by memory:")
         for g in groups.prefix(10) {
             print(String(format: "%-36s ×%-3d %6.1f%%  %@",
-                         (g.name as NSString).utf8String!, g.count, g.cpu,
-                         SystemMonitor.compactBytes(g.mem)))
+                         (g.name as NSString).utf8String!, g.members.count, g.cpu,
+                         SystemMonitor.compactBytes(g.memory)))
+        }
+
+        print("\nWhat the history buffer would keep from this sample:")
+        for c in Culprit.top(of: groups) {
+            print(String(format: "%-36s %6.1f%%  %@  disk %@",
+                         (c.name as NSString).utf8String!, c.cpu,
+                         SystemMonitor.compactBytes(c.memory), SystemMonitor.rate(c.diskRate)))
         }
     }
 }
