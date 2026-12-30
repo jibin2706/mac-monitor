@@ -40,10 +40,12 @@ final class ProcessSamplerTests: XCTestCase {
 final class MenuBarLabelTests: XCTestCase {
     /// A status item that changes width shoves every item beside it along.
     func testLabelKeepsItsWidthBetweenOneAndTwoDigits() {
-        let oneDigit = MacMonitorApp.labelImage(cpu: "5%", ram: "72%").size
-        let twoDigits = MacMonitorApp.labelImage(cpu: "42%", ram: "72%").size
-
-        XCTAssertGreaterThan(oneDigit.width, 0)
-        XCTAssertEqual(oneDigit.width, twoDigits.width, accuracy: 0.01)
+        for letters in [false, true] {
+            let width = { (cpu: String) in
+                MacMonitorApp.labelImage(cpu: cpu, ram: "72%", calmSymbol: nil, letters: letters).size.width
+            }
+            XCTAssertGreaterThan(width("5%"), 0)
+            XCTAssertEqual(width("5%"), width("42%"), accuracy: 0.01, letters ? "letters style" : "icons style")
+        }
     }
 }
