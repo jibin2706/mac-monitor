@@ -17,12 +17,29 @@ struct ProcessSample: Identifiable {
     /// Bytes read from plus written to disk per second over the sample interval.
     let diskRate: Double
 
+    /// Set for something run from a shell (a dev server, a build, a script):
+    /// the name of the command, which gets its own group instead of
+    /// disappearing into the terminal or editor it was typed in.
+    var command: String?
+    /// Plain-English name of the group this process rolls up into, e.g.
+    /// "Visual Studio Code" or "node (via Terminal)".
+    var groupName = ""
+    /// Executable path that represents the group; used for its icon.
+    var groupPath = ""
+
     var id: Int32 { pid }
+    var groupKey: GroupKey { GroupKey(responsiblePid: responsiblePid, command: command) }
 }
 
-/// Processes rolled up under the app responsible for them.
+struct GroupKey: Hashable {
+    let responsiblePid: Int32
+    let command: String?
+}
+
+/// Processes rolled up under the app responsible for them, or under the
+/// shell command that started them.
 struct ProcessGroup: Identifiable {
-    let key: Int32
+    let key: GroupKey
     let name: String
     let path: String
     let cpu: Double
@@ -30,15 +47,11 @@ struct ProcessGroup: Identifiable {
     let diskRate: Double
     var members: [ProcessSample]
 
-    var id: Int32 { key }
+    var id: GroupKey { key }
 
     /// Unsorted; members keep their input order.
     static func grouping(_ processes: [ProcessSample]) -> [ProcessGroup] {
-        Dictionary(grouping: processes, by: \.responsiblePid).map { key, members in
-            // Name the group after the responsible (app) process itself; if it
-            // was filtered out / is gone, fall back to the biggest member.
-            let leader = members.first { $0.pid == key }
-                ?? members.max { $0.memory < $1.memory }!
+        Dictionary(grouping: processes, by: \.groupKey).map { key, members in
             var cpu = 0.0
             var memory: UInt64 = 0
             var diskRate = 0.0
@@ -48,7 +61,7 @@ struct ProcessGroup: Identifiable {
                 diskRate += m.diskRate
             }
             return ProcessGroup(
-                key: key, name: leader.name, path: leader.path,
+                key: key, name: members[0].groupName, path: members[0].groupPath,
                 cpu: cpu, memory: memory, diskRate: diskRate, members: members)
         }
     }
@@ -76,12 +89,22 @@ final class ProcessSampler {
     private struct Identity {
         let name: String
         let path: String
+        /// Outermost enclosing .app ("" for bare binaries and daemons).
+        let bundlePath: String
         let responsiblePid: Int32
+        /// As of when the pid was first seen; 0 when unknown.
+        let parentPid: Int32
+        let isShell: Bool
         /// False for other users' processes (root daemons etc.), whose
         /// counters can't be read without privileges.
         var readable: Bool
     }
     private var identities: [Int32: Identity] = [:]
+    private var appNames: [String: String] = [:]
+
+    private static let shells: Set<String> = [
+        "zsh", "bash", "sh", "fish", "dash", "ksh", "tcsh", "csh", "nu", "pwsh", "xonsh", "elvish",
+    ]
     private let timebase: mach_timebase_info_data_t = {
         var tb = mach_timebase_info_data_t()
         mach_timebase_info(&tb)
@@ -120,7 +143,13 @@ final class ProcessSampler {
                 let (name, path) = nameAndPath(for: pid)
                 var responsible = responsibleFor?(pid) ?? pid
                 if responsible <= 1 { responsible = pid }  // launchd/unknown: stand alone
-                return Identity(name: name, path: path, responsiblePid: responsible, readable: true)
+                var bsd = proc_bsdinfo()
+                let size = Int32(MemoryLayout<proc_bsdinfo>.size)
+                let parent = proc_pidinfo(pid, PROC_PIDTBSDINFO, 0, &bsd, size) == size ? Int32(bsd.pbi_ppid) : 0
+                let bundle = path.range(of: ".app/").map { String(path[..<$0.upperBound].dropLast()) } ?? ""
+                return Identity(
+                    name: name, path: path, bundlePath: bundle, responsiblePid: responsible,
+                    parentPid: parent, isShell: Self.shells.contains(name), readable: true)
             }()
 
             var cpuTimeNs: UInt64 = 0
@@ -176,9 +205,53 @@ final class ProcessSampler {
                 cpu: cpuPercent, memory: footprint, diskRate: diskRate))
         }
 
+        // Group naming needs every identity resolved, hence a second pass.
+        for i in results.indices {
+            let sample = results[i]
+            let leader = seen[sample.responsiblePid] ?? seen[sample.pid]!
+            let leaderName = appName(for: leader)
+            if let root = commandRoot(of: sample.pid, in: seen) {
+                results[i].command = root.name
+                results[i].groupName = "\(root.name) (via \(leaderName))"
+                results[i].groupPath = root.path
+            } else {
+                results[i].groupName = leaderName
+                results[i].groupPath = leader.path
+            }
+        }
+
         prevCounters = counters
         identities = seen
         return results
+    }
+
+    /// The command a process belongs to if it was started from a shell: the
+    /// nearest ancestor-or-self whose parent is a shell, without leaving the
+    /// responsible app's group. Shells themselves, and everything an app
+    /// spawned directly (helpers, renderers, language servers), return nil
+    /// and stay with the app.
+    private func commandRoot(of pid: Int32, in all: [Int32: Identity]) -> Identity? {
+        guard var current = all[pid], !current.isShell else { return nil }
+        for _ in 0..<32 {
+            guard current.parentPid > 1,
+                  let parent = all[current.parentPid],
+                  parent.responsiblePid == current.responsiblePid else { return nil }
+            if parent.isShell { return current }
+            current = parent
+        }
+        return nil
+    }
+
+    /// "Visual Studio Code" rather than "Code": the bundle's display name
+    /// for apps, the executable name for everything else.
+    private func appName(for identity: Identity) -> String {
+        guard !identity.bundlePath.isEmpty else { return identity.name }
+        if let cached = appNames[identity.bundlePath] { return cached }
+        var name = FileManager.default.displayName(atPath: identity.bundlePath)
+        if name.hasSuffix(".app") { name.removeLast(4) }
+        if name.isEmpty { name = identity.name }
+        appNames[identity.bundlePath] = name
+        return name
     }
 
     private func nameAndPath(for pid: Int32) -> (name: String, path: String) {
@@ -186,6 +259,12 @@ final class ProcessSampler {
         if proc_pidpath(pid, &pathBuf, 4096) > 0 {
             let path = String(cString: pathBuf)
             if let last = path.split(separator: "/").last, !last.isEmpty {
+                // Tools installed as versioned files behind a symlink resolve
+                // to a bare version number ("2.1.358"); what was actually
+                // typed ("claude") survives as argv[0].
+                if last.first?.isNumber == true, let typed = Self.argv0(of: pid)?.split(separator: "/").last {
+                    return (String(typed), path)
+                }
                 return (String(last), path)
             }
         }
@@ -194,5 +273,22 @@ final class ProcessSampler {
             return (String(cString: nameBuf), "")
         }
         return ("pid \(pid)", "")
+    }
+
+    private static func argv0(of pid: Int32) -> String? {
+        var mib: [Int32] = [CTL_KERN, KERN_PROCARGS2, pid]
+        var size = 0
+        guard sysctl(&mib, 3, nil, &size, nil, 0) == 0, size > 0 else { return nil }
+        var buffer = [UInt8](repeating: 0, count: size)
+        guard sysctl(&mib, 3, &buffer, &size, nil, 0) == 0 else { return nil }
+
+        // Layout: argc, executable path, NUL padding, argv[0], argv[1], ...
+        var i = MemoryLayout<Int32>.size
+        while i < size, buffer[i] != 0 { i += 1 }
+        while i < size, buffer[i] == 0 { i += 1 }
+        let start = i
+        while i < size, buffer[i] != 0 { i += 1 }
+        guard i > start else { return nil }
+        return String(decoding: buffer[start..<i], as: UTF8.self)
     }
 }

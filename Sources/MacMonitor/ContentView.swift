@@ -20,12 +20,14 @@ struct ContentView: View {
     @ObservedObject var monitor: SystemMonitor
     @State private var sortBy: SortKey = .cpu
     @State private var filter = ""
-    @State private var expanded: Set<Int32> = []
+    @State private var expanded: Set<GroupKey> = []
     @AppStorage("groupByApp") private var groupByApp = true
 
     private var filteredProcesses: [ProcessSample] {
         guard !filter.isEmpty else { return monitor.processes }
-        return monitor.processes.filter { $0.name.localizedCaseInsensitiveContains(filter) }
+        return monitor.processes.filter {
+            $0.name.localizedCaseInsensitiveContains(filter) || $0.groupName.localizedCaseInsensitiveContains(filter)
+        }
     }
 
     private func sortMembers(_ procs: [ProcessSample]) -> [ProcessSample] {
@@ -269,7 +271,10 @@ private struct GroupRow: View {
         .buttonStyle(.plain)
         .contextMenu {
             Button("Quit \(group.name)") {
-                kill(pids: [group.key], signal: SIGTERM, thenRefresh: monitor)
+                // An app quits cleanly when its main process is asked to; a
+                // shell command has no such leader, so ask every member.
+                let pids = group.key.command == nil ? [group.key.responsiblePid] : group.members.map(\.pid)
+                kill(pids: pids, signal: SIGTERM, thenRefresh: monitor)
             }
             Button("Force Kill All (\(group.members.count) processes)", role: .destructive) {
                 kill(pids: group.members.map(\.pid), signal: SIGKILL, thenRefresh: monitor)

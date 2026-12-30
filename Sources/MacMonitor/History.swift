@@ -41,7 +41,7 @@ struct Culprit: Codable, Hashable {
     /// The handful of apps worth remembering from a full sample: the top
     /// few by CPU, by memory and by disk I/O, heaviest CPU first.
     static func top(of groups: [ProcessGroup]) -> [Culprit] {
-        var picked: [Int32: ProcessGroup] = [:]
+        var picked: [GroupKey: ProcessGroup] = [:]
         for g in groups.sorted(by: { $0.cpu > $1.cpu }).prefix(5) where g.cpu >= 1 {
             picked[g.key] = g
         }

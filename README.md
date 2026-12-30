@@ -26,7 +26,10 @@ memory, Activity Monitor's definition). Click it for the details:
   prints it in plain English. The file is capped at 1 MB
 - **Process list, grouped by app** — all of Chrome's helpers roll up into
   one row with total CPU/memory and a count badge; click to expand the
-  members. Uncheck *Group* for a flat per-process view
+  members. Apps go by their real names ("Visual Studio Code", not "Code"),
+  and anything you ran from a shell gets its own row — "node (via Terminal)"
+  — instead of vanishing into the terminal's total. Uncheck *Group* for a
+  flat per-process view
 - **Sort by CPU or Memory, filter by name**
 - **Kill from the list** — right-click a row: Quit (SIGTERM) or Force Kill
   (SIGKILL); on a group row it targets the whole app
@@ -42,7 +45,11 @@ memory, Activity Monitor's definition). Click it for the details:
 - Per-process memory is physical footprint, matching Activity Monitor's
   Memory column
 - Grouping uses the same "responsible process" relationship Activity Monitor
-  uses (`responsibility_get_pid_responsible_for_pid`)
+  uses (`responsibility_get_pid_responsible_for_pid`). Within an app, a
+  process descended from a shell (zsh, bash, fish, …) is split out under the
+  command that was typed, so a dev server started in VS Code's terminal is
+  "node (via Visual Studio Code)" while VS Code's own language servers stay
+  with VS Code
 - Processes owned by other users (root daemons) are listed by name with
   blank stats — reading their counters needs privileges an unsandboxed user
   app doesn't have; killing them fails silently for the same reason
