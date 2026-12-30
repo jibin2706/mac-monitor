@@ -4,10 +4,14 @@ A tiny macOS menu bar monitor: CPU and RAM at a glance, and a process list
 you can actually read. Built because Activity Monitor answers "what's slow?"
 with too many clicks.
 
-<img src="docs/menubar.png" alt="Menu bar" width="110">
+<img src="docs/menubar.png" alt="Menu bar: gauge" width="31"> <img src="docs/menubar-icons.png" alt="Menu bar: icons and numbers" width="103"> <img src="docs/menubar-letters.png" alt="Menu bar: letters and numbers" width="66">
 
-The menu bar shows live CPU % and RAM used % (RAM = app + wired + compressed
-memory, Activity Monitor's definition). Click it for the details:
+By default the menu bar item is a single gauge whose needle follows CPU; it
+turns into numbers only when something needs attention (CPU ≥ 70%, memory
+pressure, heavy swapping or a hot machine). The gear menu in the popover
+switches it to always show live CPU % and RAM used %, with icons or as
+`C24 M71` (RAM = app + wired + compressed memory, Activity Monitor's
+definition). Click it for the details:
 
 <img src="docs/popover.png" alt="Popover" width="390">
 
