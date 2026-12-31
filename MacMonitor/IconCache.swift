@@ -25,12 +25,8 @@ final class IconCache {
 
     /// - Parameter scale: pixels per point of the display being drawn to.
     func icon(forPath path: String, scale: CGFloat) -> CGImage? {
-        // "/Applications/Foo.app/Contents/MacOS/helper" → "/Applications/Foo.app";
         // "" stands for everything that gets the generic icon.
-        var bundle = ""
-        if let range = path.range(of: ".app/") {
-            bundle = String(path[..<range.upperBound].dropLast())
-        }
+        let bundle = path.enclosingApp ?? ""
         let key = Key(path: bundle, scale: scale)
         if let cached = cache[key] { return cached }
 

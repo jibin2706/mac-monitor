@@ -90,6 +90,15 @@ struct ProcessGroup: Identifiable {
     }
 }
 
+extension String {
+    /// The app an executable is part of, by its path: the outermost one, so
+    /// "/Applications/Foo.app" for a helper nested in Foo's frameworks. Nil
+    /// for bare binaries and daemons.
+    var enclosingApp: String? {
+        range(of: ".app/").map { String(self[..<$0.upperBound].dropLast()) }
+    }
+}
+
 /// Same relationship Activity Monitor groups by; private but stable API,
 /// resolved at runtime so a missing symbol degrades to no grouping.
 private let responsibleFor: (@convention(c) (pid_t) -> pid_t)? = {
@@ -278,9 +287,8 @@ final class ProcessSampler {
         var bsd = proc_bsdinfo()
         let size = Int32(MemoryLayout<proc_bsdinfo>.size)
         let parent = proc_pidinfo(pid, PROC_PIDTBSDINFO, 0, &bsd, size) == size ? Int32(bsd.pbi_ppid) : 0
-        let bundle = path.range(of: ".app/").map { String(path[..<$0.upperBound].dropLast()) } ?? ""
         return Identity(
-            name: name, path: path, bundlePath: bundle, responsiblePid: responsible,
+            name: name, path: path, bundlePath: path.enclosingApp ?? "", responsiblePid: responsible,
             parentPid: parent, isShell: Self.shells.contains(name), folder: nil, image: nil, readable: true)
     }
 

@@ -61,6 +61,14 @@ final class GroupingTests: XCTestCase {
         XCTAssertEqual(all, ["Thing (via nothing)", "node in api"])
     }
 
+    func testAnExecutablesAppIsTheOutermostOneAroundIt() {
+        XCTAssertEqual("/Applications/Foo.app/Contents/MacOS/Foo".enclosingApp, "/Applications/Foo.app")
+        XCTAssertEqual("/Applications/Foo.app/Contents/Frameworks/Helper.app/Contents/MacOS/Helper".enclosingApp,
+                       "/Applications/Foo.app")
+        XCTAssertNil("/opt/homebrew/bin/node".enclosingApp)
+        XCTAssertNil("".enclosingApp)
+    }
+
     func testFolderIsNamedByItsLastPartUnlessItIsNoProject() {
         XCTAssertEqual(ProcessSampler.folderLabel("/Users/someone/code/my-api"), "my-api")
         XCTAssertNil(ProcessSampler.folderLabel(NSHomeDirectory()))

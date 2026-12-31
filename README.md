@@ -52,6 +52,9 @@ Monitor's definition). Click it for the details:
   right-click it: Quit or Force Kill (SIGKILL); on a group row it targets
   the whole app. Quit asks an app the way ⌘Q does, so it can still offer to
   save what is open; anything without a Dock icon gets SIGTERM
+- **Copy PID, Reveal in Finder** — in the same menu: the pid ready to paste
+  after `kill` or `lldb -p`, and the app or the executable a row stands
+  for, selected in Finder
 - **Real app icons** on every row, resolved from the process's .app bundle
 - **Lean** — barely registers in Activity Monitor while idle. Refreshes
   every 5 s; the per-process pass runs on alternate ticks while the machine

@@ -569,6 +569,23 @@ private struct UsageColumns: View {
     }
 }
 
+/// What the row menus offer besides stopping things.
+@MainActor
+private enum RowTools {
+    /// Several are separated by spaces, ready to follow `kill` in a terminal.
+    static func copy(_ pids: [Int32]) {
+        NSPasteboard.general.clearContents()
+        NSPasteboard.general.setString(pids.map { String($0) }.joined(separator: " "), forType: .string)
+    }
+
+    /// - Parameter wholeApp: select the app the executable is part of,
+    ///   rather than the file deep inside it.
+    static func reveal(_ path: String, wholeApp: Bool) {
+        let target = wholeApp ? path.enclosingApp ?? path : path
+        NSWorkspace.shared.activateFileViewerSelecting([URL(fileURLWithPath: target)])
+    }
+}
+
 /// The "…" that appears on a hovered row: the same actions as the
 /// right-click menu, for people who would never think to right-click.
 private struct RowActions<Items: View>: View {
@@ -582,7 +599,7 @@ private struct RowActions<Items: View>: View {
         .menuStyle(.borderlessButton)
         .menuIndicator(.hidden)
         .frame(width: 16, height: 14)
-        .help("Quit or force kill")
+        .help("Copy PID, reveal in Finder, quit or force kill")
     }
 }
 
@@ -763,14 +780,21 @@ private struct GroupRow: View {
         }
     }
 
+    /// An app is its main process, which is the one to ask to quit and the
+    /// pid worth having; a shell command has no such leader, so it is
+    /// every member.
+    private var leaders: [Int32] {
+        group.key.command == nil ? [group.key.responsiblePid] : group.members.map(\.pid)
+    }
+
     @ViewBuilder
     private var actions: some View {
-        Button("Quit \(group.name)") {
-            // An app quits cleanly when its main process is asked to; a
-            // shell command has no such leader, so ask every member.
-            let pids = group.key.command == nil ? [group.key.responsiblePid] : group.members.map(\.pid)
-            stop(pids, group.name, false)
+        Button(leaders.count > 1 ? "Copy PIDs" : "Copy PID") { RowTools.copy(leaders) }
+        if !group.path.isEmpty {
+            Button("Reveal in Finder") { RowTools.reveal(group.path, wholeApp: true) }
         }
+        Divider()
+        Button("Quit \(group.name)") { stop(leaders, group.name, false) }
         Button(expandable ? "Force Kill All (\(group.members.count) processes)" : "Force Kill", role: .destructive) {
             stop(group.members.map(\.pid), group.name, true)
         }
@@ -816,6 +840,11 @@ private struct ProcessRow: View {
 
     @ViewBuilder
     private var actions: some View {
+        Button("Copy PID") { RowTools.copy([proc.pid]) }
+        if !proc.path.isEmpty {
+            Button("Reveal in Finder") { RowTools.reveal(proc.path, wholeApp: false) }
+        }
+        Divider()
         Button("Quit \(proc.name)") {
             stop([proc.pid], proc.name, false)
         }
