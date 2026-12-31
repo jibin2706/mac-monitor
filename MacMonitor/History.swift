@@ -22,6 +22,11 @@ struct RingBuffer<Element> {
 
     var count: Int { storage.count }
 
+    /// The newest element.
+    var last: Element? {
+        storage.isEmpty ? nil : storage[(next + capacity - 1) % capacity]
+    }
+
     /// Oldest first.
     var elements: [Element] {
         storage.count < capacity ? storage : Array(storage[next...] + storage[..<next])
@@ -69,4 +74,6 @@ struct HistoryEntry {
     /// Machine CPU that no readable process accounts for: the kernel and
     /// other users' processes (root daemons such as mds_stores or backupd).
     let unattributedCPU: Double
+    /// As of the same process sample as `culprits`.
+    var runaways: [Runaway] = []
 }

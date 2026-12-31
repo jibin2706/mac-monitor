@@ -1,11 +1,13 @@
 import Foundation
 
-/// A reason the machine counts as "slow right now".
+/// A reason the machine counts as "slow right now", or in the case of a
+/// runaway process, as busy with something nobody is waiting for.
 enum Trigger: String, Codable, CaseIterable {
     case cpu = "CPU"
     case pressure = "Memory pressure"
     case swap = "Swap"
     case thermal = "Thermal"
+    case runaway = "Runaway process"
 
     static let cpuPercent = 80.0
     static let swapBytesPerSecond = 2.0 * 1_048_576
@@ -16,6 +18,7 @@ enum Trigger: String, Codable, CaseIterable {
         if entry.health.pressure > .normal { set.insert(.pressure) }
         if entry.health.swapInRate + entry.health.swapOutRate >= swapBytesPerSecond { set.insert(.swap) }
         if entry.health.thermal.rawValue >= ProcessInfo.ThermalState.serious.rawValue { set.insert(.thermal) }
+        if !entry.runaways.isEmpty { set.insert(.runaway) }
         return set
     }
 }
@@ -39,6 +42,9 @@ struct Incident: Codable, Identifiable {
     let unattributedCPU: Double
     /// Averaged over the incident (memory is the peak), worst first.
     let culprits: [Culprit]
+    /// The groups that held a runaway process, longest-running first.
+    /// Absent from lines logged for any other reason.
+    var runaways: [String]? = nil
 
     var id: Date { start }
 
@@ -50,12 +56,15 @@ struct Incident: Codable, Identifiable {
             case .pressure: parts.append("memory pressure \(peakPressure.lowercased())")
             case .swap: parts.append("swapping \(SystemMonitor.rate(peakSwapRate))")
             case .thermal: parts.append("thermal \(peakThermal.lowercased())")
+            case .runaway: parts.append("runaway process: " + (runaways ?? []).joined(separator: ", "))
             }
         }
         return parts.joined(separator: " · ")
     }
 
-    var durationText: String {
+    var durationText: String { Self.text(forDuration: duration) }
+
+    static func text(forDuration duration: TimeInterval) -> String {
         if duration < 90 { return String(format: "%.0f s", duration) }
         if duration < 7200 { return String(format: "%.0f min", duration / 60) }
         let minutes = Int((duration / 60).rounded())
@@ -93,6 +102,7 @@ extension Incident {
             }
         }
         let triggers = Trigger.allCases.filter { self.triggers.contains($0) || next.triggers.contains($0) }
+        let runaways = (self.runaways ?? []) + (next.runaways ?? []).filter { !(self.runaways ?? []).contains($0) }
         return Incident(
             start: start,
             duration: next.end.timeIntervalSince(start).rounded(),
@@ -108,7 +118,8 @@ extension Incident {
             culprits: Self.ranked(
                 byName.map { Culprit(name: $0.key, cpu: round1($0.value.cpu),
                                      memory: $0.value.memory, diskRate: $0.value.disk.rounded()) },
-                for: triggers))
+                for: triggers),
+            runaways: runaways.isEmpty ? nil : runaways)
     }
 
     /// Oldest first, in and out.
@@ -128,7 +139,7 @@ extension Incident {
     /// pressure/swap, CPU otherwise, where big-but-idle apps are just noise
     /// and are dropped.
     static func ranked(_ culprits: [Culprit], for triggers: [Trigger]) -> [Culprit] {
-        let memoryIncident = Set(triggers).isDisjoint(with: [.cpu, .thermal])
+        let memoryIncident = Set(triggers).isDisjoint(with: [.cpu, .thermal, .runaway])
         return Array(culprits
             .filter { memoryIncident || $0.cpu >= 1 }
             .sorted {
@@ -148,6 +159,7 @@ private func round1(_ value: Double) -> Double { (value * 10).rounded() / 10 }
 /// Watches the stream of history entries and, when a trigger holds for more
 /// than 10 seconds, writes one line describing the slowdown to
 /// ~/Library/Logs/MacMonitor/incidents.jsonl. Costs nothing while calm.
+/// (A runaway process is ten minutes old before its trigger first shows.)
 final class IncidentRecorder {
     /// Hot at three consecutive 5 s ticks means the condition held for over 10 s.
     private static let sustainTicks = 3
@@ -215,8 +227,14 @@ final class IncidentRecorder {
 
         var triggers: Set<Trigger> = []
         var byName: [String: (cpu: Double, memory: UInt64, disk: Double)] = [:]
+        var runaways: [String] = []
+        var runawaySince = Date.distantFuture
         for entry in hot {
             triggers.formUnion(Trigger.active(in: entry))
+            for runaway in entry.runaways {
+                if !runaways.contains(runaway.name) { runaways.append(runaway.name) }
+                runawaySince = min(runawaySince, runaway.since)
+            }
             for c in entry.culprits {
                 var sum = byName[c.name] ?? (0, 0, 0)
                 sum.cpu += c.cpu
@@ -233,10 +251,14 @@ final class IncidentRecorder {
 
         let worstPressure = hot.map(\.health.pressure).max() ?? .normal
         let worstThermal = hot.map(\.health.thermal).max { $0.rawValue < $1.rawValue } ?? .nominal
+        // Each entry describes the interval that ended at its timestamp.
+        var start = first.time.addingTimeInterval(-interval)
+        // A runaway had been at it for a while before it counted as one, and
+        // that is when this began. A later chunk starts where the last ended.
+        if !continuing { start = min(start, runawaySince) }
         let incident = Incident(
-            // Each entry describes the interval that ended at its timestamp.
-            start: first.time.addingTimeInterval(-interval),
-            duration: (last.time.timeIntervalSince(first.time) + interval).rounded(),
+            start: start,
+            duration: last.time.timeIntervalSince(start).rounded(),
             triggers: tripped,
             peakCPU: round1(hot.map(\.cpu).max() ?? 0),
             peakPressure: worstPressure.label,
@@ -245,7 +267,8 @@ final class IncidentRecorder {
             peakSwapRate: (hot.map { $0.health.swapInRate + $0.health.swapOutRate }.max() ?? 0).rounded(),
             peakDiskRate: (hot.map { $0.health.diskReadRate + $0.health.diskWriteRate }.max() ?? 0).rounded(),
             unattributedCPU: round1(hot.reduce(0) { $0 + $1.unattributedCPU } / ticks),
-            culprits: culprits)
+            culprits: culprits,
+            runaways: runaways.isEmpty ? nil : runaways)
 
         // The file keeps the chunks; the list shows the slowdown whole.
         if let previous = recent.first, previous.isContinued(by: incident) {

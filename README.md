@@ -8,10 +8,10 @@ with too many clicks.
 
 By default the menu bar item is a single gauge whose needle follows CPU; it
 turns into numbers only when something needs attention (CPU ≥ 70%, memory
-pressure, heavy swapping or a hot machine). The gear menu in the popover
-switches it to always show live CPU % and RAM used %, with icons or as
-`C24 M71` (RAM = app + wired + compressed memory, Activity Monitor's
-definition). Click it for the details:
+pressure, heavy swapping, a hot machine or a runaway process). The gear menu
+in the popover switches it to always show live CPU % and RAM used %, with
+icons or as `C24 M71` (RAM = app + wired + compressed memory, Activity
+Monitor's definition). Click it for the details:
 
 <img src="docs/popover.png" alt="Popover" width="390">
 
@@ -35,6 +35,11 @@ definition). Click it for the details:
   prints it in plain English, and the *Slowdowns* tab lists the latest 20.
   A slowdown that drags on is written in 5-minute chunks, so little is lost
   if the app quits midway, and shown as one. The file is capped at 1 MB
+- **Runaway processes** — one process that keeps about a whole core busy
+  for ten minutes straight is logged the same way, and named in the
+  popover's footer for as long as it carries on. On an eight-core Mac that
+  is only 12% CPU, far below every other threshold here, but it is what
+  drains a battery and spins up the fans
 - **Process list, grouped by app** — all of Chrome's helpers roll up into
   one row with total CPU/memory and a count badge; click to expand the
   members. Apps go by their real names ("Visual Studio Code", not "Code"),

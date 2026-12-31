@@ -20,11 +20,12 @@ final class IncidentRecorderTests: XCTestCase {
         try? FileManager.default.removeItem(at: logURL.deletingLastPathComponent())
     }
 
-    private func feed(_ ticks: Int, cpu: Double, health: HealthStats = HealthStats(), culprits: [Culprit] = []) {
+    private func feed(_ ticks: Int, cpu: Double, health: HealthStats = HealthStats(), culprits: [Culprit] = [],
+                      runaways: [Runaway] = []) {
         for _ in 0..<ticks {
             now += tick
             recorder.record(HistoryEntry(time: now, cpu: cpu, memoryUsedFraction: 0.5, health: health,
-                                         culprits: culprits, unattributedCPU: 0))
+                                         culprits: culprits, unattributedCPU: 0, runaways: runaways))
         }
     }
 
@@ -169,6 +170,42 @@ final class IncidentRecorderTests: XCTestCase {
         XCTAssertEqual(logged.first?.triggers, [.pressure])
         XCTAssertEqual(logged.first?.headline, "memory pressure warning")
         XCTAssertEqual(logged.first?.culprits.map(\.name), ["Google Chrome", "Xcode", "node (via Terminal)"])
+    }
+
+    // MARK: - Runaway processes
+
+    /// By the time one counts as a runaway it has been at it for ten minutes.
+    func testRunawayIsLoggedFromWhenItBeganAndRankedByCPU() throws {
+        let began = now - 600
+        feed(4, cpu: 14, culprits: apps, runaways: [Runaway(name: "node (via Terminal)", since: began)])
+        calm(2)
+
+        let incident = try XCTUnwrap(logged.first)
+        XCTAssertEqual(incident.start, began)
+        XCTAssertEqual(incident.duration, 620)
+        XCTAssertEqual(incident.triggers, [.runaway])
+        XCTAssertEqual(incident.runaways, ["node (via Terminal)"])
+        XCTAssertEqual(incident.headline, "runaway process: node (via Terminal)")
+        XCTAssertEqual(incident.culprits.map(\.name), ["Xcode", "node (via Terminal)"])
+    }
+
+    func testLongRunawayIsStillOneSlowdownAcrossItsChunks() {
+        let began = now - 600
+        feed(61, cpu: 14, runaways: [Runaway(name: "node", since: began)])
+        calm(2)
+
+        XCTAssertEqual(logged.map(\.duration), [900, 5], "only the first chunk reaches back")
+        XCTAssertEqual(recorder.recent.map(\.start), [began])
+        XCTAssertEqual(recorder.recent.map(\.duration), [905])
+        XCTAssertEqual(recorder.recent.first?.runaways, ["node"])
+    }
+
+    func testOtherSlowdownsAreLoggedWithoutAWordAboutRunaways() throws {
+        busy(3)
+        calm(2)
+
+        XCTAssertNil(logged.first?.runaways)
+        XCTAssertFalse(try String(contentsOf: logURL, encoding: .utf8).contains("runaway"))
     }
 
     func testCulpritsAreAveragedOverTheSlowdown() {

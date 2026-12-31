@@ -105,10 +105,12 @@ final class CulpritTests: XCTestCase {
 final class RingBufferTests: XCTestCase {
     func testKeepsInsertionOrderUntilFull() {
         var buffer = RingBuffer<Int>(capacity: 3)
+        XCTAssertNil(buffer.last)
         buffer.append(1)
         buffer.append(2)
 
         XCTAssertEqual(buffer.elements, [1, 2])
+        XCTAssertEqual(buffer.last, 2)
     }
 
     func testOverwritesTheOldestOnceFull() {
@@ -117,15 +119,84 @@ final class RingBufferTests: XCTestCase {
 
         XCTAssertEqual(buffer.elements, [3, 4, 5])
         XCTAssertEqual(buffer.count, 3)
+        XCTAssertEqual(buffer.last, 5)
+    }
+}
+
+/// On a machine with eight cores, where one core is 12.5% of the total.
+final class RunawayDetectorTests: XCTestCase {
+    private var detector = RunawayDetector()
+    private let start = Date(timeIntervalSince1970: 1_800_000_000)
+    private lazy var now = start
+
+    override func setUp() {
+        _ = detector.update(with: [], at: now, cores: 8)  // as the monitor's first sample would
+    }
+
+    private func process(_ pid: Int32, cpu: Double, group: String = "node in api (via Terminal)") -> ProcessSample {
+        ProcessSample(pid: pid, responsiblePid: pid, name: "node", path: "", cpu: cpu, memory: 0, diskRate: 0,
+                      measured: true, groupName: group)
+    }
+
+    /// One sample every ten seconds, as while the machine is calm.
+    @discardableResult
+    private func run(samples: Int, _ processes: [ProcessSample]) -> [Runaway] {
+        var found: [Runaway] = []
+        for _ in 0..<samples {
+            now += 10
+            found = detector.update(with: processes, at: now, cores: 8)
+        }
+        return found
+    }
+
+    func testACoreKeptBusyForTenMinutesIsARunaway() {
+        XCTAssertEqual(run(samples: 59, [process(1, cpu: 12.4)]), [], "not yet")
+        XCTAssertEqual(run(samples: 1, [process(1, cpu: 12.4)]),
+                       [Runaway(name: "node in api (via Terminal)", since: start)])
+        XCTAssertEqual(run(samples: 1, [process(1, cpu: 0.2)]), [], "over as soon as it lets go")
+    }
+
+    func testLessThanMostOfACoreNeverCounts() {
+        XCTAssertEqual(run(samples: 200, [process(1, cpu: 11)]), [])
+    }
+
+    func testABreakStartsTheClockAgain() {
+        run(samples: 50, [process(1, cpu: 12.5)])
+        run(samples: 1, [process(1, cpu: 3)])
+
+        XCTAssertEqual(run(samples: 59, [process(1, cpu: 12.5)]), [])
+        XCTAssertEqual(run(samples: 2, [process(1, cpu: 12.5)]).map(\.since), [start + 510])
+    }
+
+    /// Chrome's thirty helpers adding up to a core is Chrome being used.
+    func testItIsOneProcessThatHasToHoldTheCoreNotAGroupBetweenThem() {
+        let helpers = (1...4).map { process($0, cpu: 5, group: "Google Chrome") }
+        XCTAssertEqual(run(samples: 100, helpers), [])
+    }
+
+    func testSleepIsNotTimeSpentBusy() {
+        run(samples: 50, [process(1, cpu: 12.5)])
+        now += 8 * 3600
+
+        XCTAssertEqual(run(samples: 20, [process(1, cpu: 12.5)]), [])
+    }
+
+    func testNamedByGroupLongestRunningFirst() {
+        run(samples: 10, [process(1, cpu: 13, group: "b")])
+        let found = run(samples: 70, [process(1, cpu: 13, group: "b"), process(2, cpu: 25, group: "a"),
+                                      process(3, cpu: 13, group: "a")])
+
+        XCTAssertEqual(found, [Runaway(name: "b", since: start), Runaway(name: "a", since: start + 100)])
     }
 }
 
 final class TriggerTests: XCTestCase {
-    private func triggers(cpu: Double = 5, _ configure: (inout HealthStats) -> Void = { _ in }) -> Set<Trigger> {
+    private func triggers(cpu: Double = 5, runaways: [Runaway] = [],
+                          _ configure: (inout HealthStats) -> Void = { _ in }) -> Set<Trigger> {
         var health = HealthStats()
         configure(&health)
         return Trigger.active(in: HistoryEntry(time: Date(), cpu: cpu, memoryUsedFraction: 0.5, health: health,
-                                               culprits: [], unattributedCPU: 0))
+                                               culprits: [], unattributedCPU: 0, runaways: runaways))
     }
 
     func testCalmMachineTripsNothing() {
@@ -141,6 +212,7 @@ final class TriggerTests: XCTestCase {
         XCTAssertEqual(triggers { $0.thermal = .serious }, [.thermal])
         XCTAssertEqual(triggers { $0.swapInRate = 1_048_576; $0.swapOutRate = 1_048_576 }, [.swap],
                        "swap in and out count together")
+        XCTAssertEqual(triggers(runaways: [Runaway(name: "node", since: Date())]), [.runaway])
     }
 }
 

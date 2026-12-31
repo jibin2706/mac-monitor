@@ -439,6 +439,17 @@ struct ContentView: View {
         }
     }
 
+    /// Names the runaway when that is all that is wrong: there is one
+    /// process to go and look at, which a slowdown seldom comes down to.
+    private var ongoingText: String {
+        guard let runaway = monitor.runaways.first,
+              monitor.history.last.map(Trigger.active) == [.runaway] else {
+            return "Slowdown in progress, being logged"
+        }
+        let duration = Incident.text(forDuration: Date().timeIntervalSince(runaway.since))
+        return "Busy for \(duration): \(runaway.name)"
+    }
+
     private var footer: some View {
         HStack {
             if let notice {
@@ -461,8 +472,9 @@ struct ContentView: View {
                     HStack(spacing: 4) {
                         Image(systemName: "exclamationmark.triangle.fill")
                             .foregroundStyle(.orange)
-                        Text("Slowdown in progress, being logged")
+                        Text(ongoingText)
                             .foregroundStyle(.secondary)
+                            .lineLimit(1)
                         Image(systemName: "chevron.right")
                             .font(.system(size: 7, weight: .bold))
                             .foregroundStyle(.tertiary)

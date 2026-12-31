@@ -144,9 +144,12 @@ struct HistoryView: View {
                 if !triggers.isEmpty {
                     HStack(spacing: 3) {
                         Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(.orange)
-                        Text("Slow: " + triggers.map(\.rawValue).joined(separator: ", "))
+                        // A runaway keeps a core busy; it doesn't make the machine slow.
+                        Text((triggers == [.runaway] ? "" : "Slow: ") + triggers.map(\.rawValue).joined(separator: ", "))
                     }
                     .font(.system(size: 10, weight: .medium))
+                    .help(entry.runaways.isEmpty ? "" : "Kept a core busy for over "
+                          + "\(Int(RunawayDetector.sustain / 60)) minutes: " + entry.runaways.map(\.name).joined(separator: ", "))
                 }
             }
             Text("Pressure \(h.pressure.label)  ·  Swap \(SystemMonitor.rate(h.swapInRate + h.swapOutRate))" +
@@ -212,7 +215,7 @@ struct IncidentsView: View {
     var body: some View {
         if incidents.isEmpty {
             EmptyState(symbol: "checkmark.circle",
-                       text: "No slowdowns logged yet. One is recorded whenever CPU, memory pressure, swapping or thermal state stays bad for more than 10 seconds, even with this window closed.")
+                       text: "No slowdowns logged yet. One is recorded whenever CPU, memory pressure, swapping or thermal state stays bad for more than 10 seconds, or one process keeps a core busy for \(Int(RunawayDetector.sustain / 60)) minutes, even with this window closed.")
         } else {
             ScrollView {
                 LazyVStack(alignment: .leading, spacing: 0) {

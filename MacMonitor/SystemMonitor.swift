@@ -74,6 +74,10 @@ final class SystemMonitor: ObservableObject {
     private var lastSampleTime = Date.distantPast
     private var lastCulprits: [Culprit] = []
     private var lastUnattributedCPU = 0.0
+    private var runawayDetector = RunawayDetector()
+    /// Processes that have kept a core busy for ten minutes and still are,
+    /// as of the most recent process sample.
+    private(set) var runaways: [Runaway] = []
     /// Machine CPU readings since the last process sample, so the two can
     /// be compared over the same stretch of time.
     private var cpuSinceSample: [Double] = []
@@ -124,7 +128,8 @@ final class SystemMonitor: ObservableObject {
             memoryUsedFraction: memory.usedFraction,
             health: health,
             culprits: lastCulprits,
-            unattributedCPU: lastUnattributedCPU)
+            unattributedCPU: lastUnattributedCPU,
+            runaways: runaways)
         history.append(entry)
         incidents.record(entry)
     }
@@ -145,6 +150,7 @@ final class SystemMonitor: ObservableObject {
             lastSamples = sampler.sample()
             lastSampleTime = Date()
             lastCulprits = Culprit.top(of: ProcessGroup.grouping(lastSamples))
+            runaways = runawayDetector.update(with: lastSamples, at: lastSampleTime)
             let machineCPU = cpuSinceSample.reduce(0, +) / Double(cpuSinceSample.count)
             cpuSinceSample.removeAll(keepingCapacity: true)
             lastUnattributedCPU = max(0, machineCPU - lastSamples.reduce(0) { $0 + $1.cpu })
@@ -173,13 +179,15 @@ final class SystemMonitor: ObservableObject {
     }
 
     /// The gauge to show in the menu bar instead of numbers, or nil when a
-    /// reading deserves attention: busy CPU, memory pressure, swapping or heat.
+    /// reading deserves attention: busy CPU, memory pressure, swapping, heat
+    /// or a runaway process.
     private var calmSymbol: String? {
         guard MenuBarStyle.current == .gauge else { return nil }
         let needsNumbers = cpu.total >= 70
             || health.pressure > .normal
             || health.swapInRate + health.swapOutRate >= 1_048_576
             || health.thermal.rawValue >= ProcessInfo.ThermalState.serious.rawValue
+            || !runaways.isEmpty
         if needsNumbers { return nil }
         let needle = cpu.total < 15 ? 0 : cpu.total < 40 ? 33 : 50
         return "gauge.with.dots.needle.\(needle)percent"
