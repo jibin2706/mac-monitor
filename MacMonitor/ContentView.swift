@@ -36,6 +36,7 @@ struct ContentView: View {
     @State private var filter = ""
     @State private var expanded: Set<GroupKey> = []
     @State private var notice: Notice?
+    @State private var launchAtLogin = LoginItem.isOn
     @FocusState private var filterFocused: Bool
     @Namespace private var tabNamespace
     @AppStorage("groupByApp") private var groupByApp = true
@@ -121,7 +122,10 @@ struct ContentView: View {
         }
         .frame(width: 380)
         .background(shortcuts)
-        .onAppear { monitor.popoverVisible = true }
+        .onAppear {
+            monitor.popoverVisible = true
+            launchAtLogin = LoginItem.isOn  // it can be changed in System Settings too
+        }
         .onDisappear { monitor.popoverVisible = false }
     }
 
@@ -495,6 +499,11 @@ struct ContentView: View {
                     ForEach(MenuBarStyle.allCases, id: \.self) { Text($0.title) }
                 }
                 .pickerStyle(.inline)
+                Divider()
+                Toggle("Launch at login", isOn: Binding(get: { launchAtLogin }, set: { on in
+                    if let problem = LoginItem.set(on) { notice = Notice(text: problem) }
+                    launchAtLogin = LoginItem.isOn
+                }))
             } label: {
                 Image(systemName: "gearshape")
             }

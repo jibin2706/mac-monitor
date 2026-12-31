@@ -128,7 +128,7 @@ xcodebuild test -project MacMonitor.xcodeproj -scheme MacMonitor
 The app is signed to run locally and is not sandboxed: reading other
 processes' counters and signalling them is not possible from the sandbox.
 
-To launch at login: System Settings → General → Login Items → add MacMonitor.
+To launch at login, tick *Launch at login* in the popover's gear menu.
 
 ## Sanity-check the numbers
 
