@@ -52,6 +52,32 @@ definition). Click it for the details:
   only updated while it is open, and the menu bar item is not redrawn
   while the screen is locked or the display is asleep
 
+## Install
+
+Download `MacMonitor-<version>.dmg` from the
+[latest release](https://github.com/jibin2706/mac-monitor/releases/latest),
+open it and drag MacMonitor into Applications. It needs macOS 14 or later
+and runs on both Apple silicon and Intel.
+
+MacMonitor is not notarized by Apple, which takes a paid developer account,
+so macOS won't open it the first time without being told to:
+
+1. Open MacMonitor from Applications. macOS says it could not verify the
+   app; click **Done**.
+2. Open System Settings → Privacy & Security and scroll down to *Security*.
+   Next to the note that MacMonitor was blocked, click **Open Anyway**.
+3. Click **Open Anyway** again and enter your password or use Touch ID.
+
+On macOS 14, Control-clicking the app and choosing **Open** does the same in
+one step. So does this, from a terminal:
+
+```sh
+xattr -dr com.apple.quarantine /Applications/MacMonitor.app
+```
+
+It is needed once for each version you download. MacMonitor then lives in
+the menu bar only: look for the gauge there, not for an icon in the Dock.
+
 ## Reading the numbers
 
 - CPU % is percent of **total machine capacity** (100% = every core busy),
@@ -80,6 +106,7 @@ An Xcode project (Xcode 16 or later): open `MacMonitor.xcodeproj` and press
 ```sh
 ./make-app.sh            # build dist/MacMonitor.app
 ./make-app.sh --install  # ...and copy it to /Applications
+./make-app.sh --dmg      # ...and pack dist/MacMonitor-<version>.dmg for a release
 xcodebuild test -project MacMonitor.xcodeproj -scheme MacMonitor
 ```
 
