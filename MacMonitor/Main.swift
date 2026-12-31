@@ -34,13 +34,13 @@ enum Main {
         for incident in incidents {
             print("\(when.string(from: incident.start))  \(incident.durationText)  \(incident.headline)")
             for c in incident.culprits {
-                print(String(format: "    %@ %5.1f%% CPU  %@%@", column(c.name, 32), c.cpu,
+                print(String(format: "    %@ %5.1f%% CPU  %@%@", column(c.name, 44), c.cpu,
                              SystemMonitor.compactBytes(c.memory),
                              c.diskRate >= 1_048_576 ? "  disk \(SystemMonitor.rate(c.diskRate))" : ""))
             }
             if incident.unattributedCPU >= 5 {
                 print(String(format: "    %@ %5.1f%% CPU",
-                             column("(kernel and root daemons)", 32), incident.unattributedCPU))
+                             column("(kernel and root daemons)", 44), incident.unattributedCPU))
             }
         }
     }
@@ -113,14 +113,14 @@ enum Main {
         print("\n\(groups.count) app groups; top 10 by memory:")
         for g in groups.prefix(10) {
             print(String(format: "%@ ×%-3d %6.1f%%  %@",
-                         column(g.name, 36), g.members.count, g.cpu,
+                         column(g.name, 44), g.members.count, g.cpu,
                          SystemMonitor.compactBytes(g.memory)))
         }
 
         print("\nWhat the history buffer would keep from this sample:")
         for c in Culprit.top(of: groups) {
             print(String(format: "%@ %6.1f%%  %@  disk %@",
-                         column(c.name, 36), c.cpu,
+                         column(c.name, 44), c.cpu,
                          SystemMonitor.compactBytes(c.memory), SystemMonitor.rate(c.diskRate)))
         }
     }

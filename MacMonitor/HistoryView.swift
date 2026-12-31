@@ -183,7 +183,7 @@ struct HistoryView: View {
             Text(name)
                 .font(.system(size: header ? 9.5 : 11.5))
                 .lineLimit(1)
-                .truncationMode(.middle)
+                .truncationMode(.tail)
             Spacer(minLength: 4)
             Text(cpu).frame(width: 48, alignment: .trailing)
             Text(memory).frame(width: 62, alignment: .trailing)

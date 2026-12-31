@@ -699,10 +699,11 @@ private struct GroupRow: View {
                 .rotationEffect(.degrees(isExpanded ? 90 : 0))
                 .opacity(expandable ? 1 : 0)
             ProcessIcon(path: group.path)
-            Text(group.name)
+            name
                 .font(.system(size: 11.5, weight: .medium))
                 .lineLimit(1)
-                .truncationMode(.middle)
+                .help(group.key.folder.isEmpty ? group.name
+                      : "\(group.name)\n\((group.key.folder as NSString).abbreviatingWithTildeInPath)")
             if expandable {
                 Text("\(group.members.count)")
                     .font(.system(size: 9))
@@ -724,6 +725,21 @@ private struct GroupRow: View {
         .onHover { hovering = $0 }
         .contextMenu { actions }
         .accessibilityAddTraits(expandable ? .isButton : [])
+    }
+
+    /// A shell command's name drops "(via Terminal)" when the row is too
+    /// narrow for it: the command and its folder are what tell it from the
+    /// next one. What still doesn't fit is cut at the end, for the same reason.
+    @ViewBuilder
+    private var name: some View {
+        if group.key.command == nil {
+            Text(group.name).truncationMode(.middle)
+        } else {
+            ViewThatFits(in: .horizontal) {
+                Text(group.name)
+                Text(group.shortName).truncationMode(.tail)
+            }
+        }
     }
 
     @ViewBuilder

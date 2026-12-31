@@ -25,19 +25,26 @@ struct ProcessSample: Identifiable {
     /// the name of the command, which gets its own group instead of
     /// disappearing into the terminal or editor it was typed in.
     var command: String?
+    /// The folder that command was run in ("" when unknown), which is what
+    /// tells one project's dev server from another's.
+    var commandFolder = ""
     /// Plain-English name of the group this process rolls up into, e.g.
-    /// "Visual Studio Code" or "node (via Terminal)".
+    /// "Visual Studio Code" or "node in my-api (via Terminal)".
     var groupName = ""
     /// Executable path that represents the group; used for its icon.
     var groupPath = ""
 
     var id: Int32 { pid }
-    var groupKey: GroupKey { GroupKey(responsiblePid: responsiblePid, command: command) }
+    var groupKey: GroupKey {
+        GroupKey(responsiblePid: responsiblePid, command: command, folder: commandFolder)
+    }
 }
 
 struct GroupKey: Hashable {
     let responsiblePid: Int32
     let command: String?
+    /// Full path of the folder a shell command was run in; "" for an app.
+    var folder = ""
 }
 
 /// Processes rolled up under the app responsible for them, or under the
@@ -54,6 +61,13 @@ struct ProcessGroup: Identifiable {
     var members: [ProcessSample]
 
     var id: GroupKey { key }
+
+    /// A shell command's name without its "(via Terminal)", for where
+    /// there is no room for all of it; an app's name as it is.
+    var shortName: String {
+        guard key.command != nil, let via = name.range(of: " (via ", options: .backwards) else { return name }
+        return String(name[..<via.lowerBound])
+    }
 
     /// Unsorted; members keep their input order.
     static func grouping(_ processes: [ProcessSample]) -> [ProcessGroup] {
@@ -106,6 +120,9 @@ final class ProcessSampler {
         /// As of when the pid was first seen; 0 when unknown.
         let parentPid: Int32
         let isShell: Bool
+        /// Working directory, looked up only once the process turns out to
+        /// be the root of a shell command; nil until then.
+        var folder: String?
         /// The executable's UUID, which arrives with the counters; nil until
         /// they have been read once.
         var image: UUID?
@@ -221,14 +238,27 @@ final class ProcessSampler {
         }
 
         // Group naming needs every identity resolved, hence a second pass.
+        // A command's label is worked out once, not once per process in it.
+        var commands: [Int32: (name: String, folder: String, groupName: String, path: String)] = [:]
         for i in results.indices {
             let sample = results[i]
             let leader = seen[sample.responsiblePid] ?? seen[sample.pid]!
             let leaderName = appName(for: leader)
-            if let root = commandRoot(of: sample.pid, in: seen) {
-                results[i].command = root.name
-                results[i].groupName = "\(root.name) (via \(leaderName))"
-                results[i].groupPath = root.path
+            if let rootPid = commandRoot(of: sample.pid, in: seen), var root = seen[rootPid] {
+                if commands[rootPid] == nil {
+                    if root.folder == nil {
+                        root.folder = Self.workingDirectory(of: rootPid)
+                        seen[rootPid] = root
+                    }
+                    let folder = root.folder ?? ""
+                    let place = Self.folderLabel(folder).map { " in \($0)" } ?? ""
+                    commands[rootPid] = (root.name, folder, "\(root.name)\(place) (via \(leaderName))", root.path)
+                }
+                let command = commands[rootPid]!
+                results[i].command = command.name
+                results[i].commandFolder = command.folder
+                results[i].groupName = command.groupName
+                results[i].groupPath = command.path
             } else {
                 results[i].groupName = leaderName
                 results[i].groupPath = leader.path
@@ -250,24 +280,47 @@ final class ProcessSampler {
         let bundle = path.range(of: ".app/").map { String(path[..<$0.upperBound].dropLast()) } ?? ""
         return Identity(
             name: name, path: path, bundlePath: bundle, responsiblePid: responsible,
-            parentPid: parent, isShell: Self.shells.contains(name), image: nil, readable: true)
+            parentPid: parent, isShell: Self.shells.contains(name), folder: nil, image: nil, readable: true)
     }
 
-    /// The command a process belongs to if it was started from a shell: the
-    /// nearest ancestor-or-self whose parent is a shell, without leaving the
-    /// responsible app's group. Shells themselves, and everything an app
-    /// spawned directly (helpers, renderers, language servers), return nil
-    /// and stay with the app.
-    private func commandRoot(of pid: Int32, in all: [Int32: Identity]) -> Identity? {
+    /// The pid of the command a process belongs to if it was started from a
+    /// shell: the nearest ancestor-or-self whose parent is a shell, without
+    /// leaving the responsible app's group. Shells themselves, and
+    /// everything an app spawned directly (helpers, renderers, language
+    /// servers), return nil and stay with the app.
+    private func commandRoot(of pid: Int32, in all: [Int32: Identity]) -> Int32? {
         guard var current = all[pid], !current.isShell else { return nil }
+        var currentPid = pid
         for _ in 0..<32 {
             guard current.parentPid > 1,
                   let parent = all[current.parentPid],
                   parent.responsiblePid == current.responsiblePid else { return nil }
-            if parent.isShell { return current }
+            if parent.isShell { return currentPid }
+            currentPid = current.parentPid
             current = parent
         }
         return nil
+    }
+
+    /// As of now; "" when it can't be read. A process may move elsewhere
+    /// later, but dev servers, builds and scripts stay where they started.
+    private static func workingDirectory(of pid: Int32) -> String {
+        var info = proc_vnodepathinfo()
+        let size = Int32(MemoryLayout<proc_vnodepathinfo>.size)
+        guard proc_pidinfo(pid, PROC_PIDVNODEPATHINFO, 0, &info, size) == size else { return "" }
+        return withUnsafeBytes(of: &info.pvi_cdir.vip_path) {
+            String(cString: $0.bindMemory(to: CChar.self).baseAddress!)
+        }
+    }
+
+    private static let home = NSHomeDirectory()
+
+    /// What a group's name says about where its command was run: the
+    /// folder's own name. Nothing for the home folder or the root, which
+    /// are where commands that belong to no project get typed.
+    static func folderLabel(_ folder: String) -> String? {
+        guard !folder.isEmpty, folder != "/", folder != home else { return nil }
+        return (folder as NSString).lastPathComponent
     }
 
     /// "Visual Studio Code" rather than "Code": the bundle's display name

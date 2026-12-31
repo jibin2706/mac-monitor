@@ -2,12 +2,12 @@ import XCTest
 @testable import MacMonitor
 
 final class GroupingTests: XCTestCase {
-    private func process(_ pid: Int32, under responsible: Int32, command: String? = nil, group: String,
-                         cpu: Double = 0, memory: UInt64 = 0, disk: Double = 0,
+    private func process(_ pid: Int32, under responsible: Int32, command: String? = nil, folder: String = "",
+                         group: String, cpu: Double = 0, memory: UInt64 = 0, disk: Double = 0,
                          measured: Bool = true) -> ProcessSample {
         ProcessSample(pid: pid, responsiblePid: responsible, name: "pid \(pid)", path: "", cpu: cpu,
                       memory: memory, diskRate: disk, measured: measured, command: command,
-                      groupName: group, groupPath: "")
+                      commandFolder: folder, groupName: group, groupPath: "")
     }
 
     private func groups(_ processes: [ProcessSample]) -> [String: ProcessGroup] {
@@ -37,6 +37,35 @@ final class GroupingTests: XCTestCase {
         XCTAssertEqual(all.count, 2)
         XCTAssertEqual(all["Terminal"]?.memory, 110)
         XCTAssertEqual(all["node (via Terminal)"]?.memory, 950)
+    }
+
+    /// Two dev servers started from two tabs of one terminal.
+    func testSameCommandInAnotherFolderIsAnotherGroup() {
+        let all = groups([
+            process(20, under: 5, command: "node", folder: "/code/api", group: "node in api (via Terminal)", memory: 900),
+            process(21, under: 5, command: "node", folder: "/code/api", group: "node in api (via Terminal)", memory: 50),
+            process(30, under: 5, command: "node", folder: "/code/web", group: "node in web (via Terminal)", memory: 400),
+        ])
+
+        XCTAssertEqual(all.count, 2)
+        XCTAssertEqual(all["node in api (via Terminal)"]?.memory, 950)
+        XCTAssertEqual(all["node in web (via Terminal)"]?.memory, 400)
+    }
+
+    func testShortNameDropsOnlyAShellCommandsVia() {
+        let all = ProcessGroup.grouping([
+            process(20, under: 5, command: "node", folder: "/code/api", group: "node in api (via Terminal)"),
+            process(40, under: 40, group: "Thing (via nothing)"),
+        ]).map(\.shortName).sorted()
+
+        XCTAssertEqual(all, ["Thing (via nothing)", "node in api"])
+    }
+
+    func testFolderIsNamedByItsLastPartUnlessItIsNoProject() {
+        XCTAssertEqual(ProcessSampler.folderLabel("/Users/someone/code/my-api"), "my-api")
+        XCTAssertNil(ProcessSampler.folderLabel(NSHomeDirectory()))
+        XCTAssertNil(ProcessSampler.folderLabel("/"))
+        XCTAssertNil(ProcessSampler.folderLabel(""), "unreadable")
     }
 
     func testGroupCountsAsMeasuredIfAnyMemberCouldBeRead() {

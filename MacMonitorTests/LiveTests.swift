@@ -13,6 +13,38 @@ final class ProcessSamplerTests: XCTestCase {
         XCTAssertFalse(me.groupName.isEmpty)
     }
 
+    /// What a shell runs is named for the command and the folder it was
+    /// run in, not lumped in with every other `sleep` on the machine.
+    func testCommandRunFromAShellIsGroupedByItsFolder() throws {
+        let folder = FileManager.default.temporaryDirectory
+            .appendingPathComponent("MacMonitorTests-\(UUID().uuidString)")
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        addTeardownBlock { try? FileManager.default.removeItem(at: folder) }
+
+        let shell = Process()
+        shell.executableURL = URL(fileURLWithPath: "/bin/sh")
+        // The trailing command keeps the shell from handing its pid over to sleep.
+        shell.arguments = ["-c", "/bin/sleep 30; true"]
+        shell.currentDirectoryURL = folder
+        try shell.run()
+        addTeardownBlock { shell.terminate() }
+
+        let sampler = ProcessSampler()
+        let command = { sampler.sample().first { $0.name == "sleep" && $0.commandFolder.hasSuffix(folder.lastPathComponent) } }
+        let deadline = Date().addingTimeInterval(10)
+        while command() == nil, Date() < deadline {
+            Thread.sleep(forTimeInterval: 0.2)
+        }
+        let sleep = try XCTUnwrap(command())
+        // Ending the shell would leave this running to the end of its 30 seconds.
+        addTeardownBlock { _ = Stop.forceKill([sleep.pid]) }
+
+        XCTAssertEqual(sleep.command, "sleep")
+        XCTAssertTrue(sleep.groupName.hasPrefix("sleep in \(folder.lastPathComponent) (via "), sleep.groupName)
+        let itsShell = try XCTUnwrap(sampler.sample().first { $0.pid == shell.processIdentifier })
+        XCTAssertNil(itsShell.command, "the shell itself stays with whatever started it")
+    }
+
     /// A wrapper script that hands over to the program it wraps keeps its
     /// pid, so the name remembered for that pid has to follow.
     func testRenamesAProcessThatExecsAnotherProgram() throws {

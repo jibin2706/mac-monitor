@@ -38,9 +38,10 @@ definition). Click it for the details:
 - **Process list, grouped by app** — all of Chrome's helpers roll up into
   one row with total CPU/memory and a count badge; click to expand the
   members. Apps go by their real names ("Visual Studio Code", not "Code"),
-  and anything you ran from a shell gets its own row — "node (via Terminal)"
-  — instead of vanishing into the terminal's total. Uncheck *Group* for a
-  flat per-process view
+  and anything you ran from a shell gets its own row, named for the folder
+  it was run in — "node in my-api (via Terminal)" — instead of vanishing
+  into the terminal's total, so two dev servers in two projects are two
+  rows. Uncheck *Group* for a flat per-process view
 - **Sort by CPU or Memory, filter by name**
 - **Kill from the list** — hover a row and click its **…** button, or
   right-click it: Quit or Force Kill (SIGKILL); on a group row it targets
@@ -89,9 +90,11 @@ the menu bar only: look for the gauge there, not for an icon in the Dock.
 - Grouping uses the same "responsible process" relationship Activity Monitor
   uses (`responsibility_get_pid_responsible_for_pid`). Within an app, a
   process descended from a shell (zsh, bash, fish, …) is split out under the
-  command that was typed, so a dev server started in VS Code's terminal is
-  "node (via Visual Studio Code)" while VS Code's own language servers stay
-  with VS Code
+  command that was typed and the folder it was typed in, so a dev server
+  started in VS Code's terminal is "node in my-api (via Visual Studio Code)"
+  while VS Code's own language servers stay with VS Code. The same command
+  run twice in one folder is one row; one typed in the home folder is named
+  without a folder
 - Processes owned by other users (root daemons) are listed by name with a
   dash in place of stats — reading their counters needs privileges an
   unsandboxed user app doesn't have; macOS refuses to stop them for the same
