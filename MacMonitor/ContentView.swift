@@ -216,7 +216,6 @@ struct ContentView: View {
                     }
                     .background(Color.primary.opacity(0.1))
                     .clipShape(Capsule())
-                    .animation(.easeOut(duration: 0.3), value: m.used)
                 }
                 .frame(height: 7)
                 Text("\(SystemMonitor.gigabytes(m.available)) available of \(SystemMonitor.gigabytes(m.total))")
@@ -539,7 +538,9 @@ private struct RowActions<Items: View>: View {
 }
 
 /// Hover highlight plus a faint bar showing the row's share of whatever
-/// the list is sorted by.
+/// the list is sorted by. The bar jumps to its new width on a refresh:
+/// while any SwiftUI animation runs, every frame redraws all of the
+/// popover's text, so a 0.3 s glide cost several times the refresh itself.
 private struct RowBackground: View {
     let share: Double
     let tint: Color
@@ -552,7 +553,6 @@ private struct RowBackground: View {
                 LinearGradient(colors: [tint.opacity(0.05), tint.opacity(0.22)],
                                startPoint: .leading, endPoint: .trailing)
                     .frame(width: max(0, min(1, share)) * geo.size.width)
-                    .animation(.easeOut(duration: 0.3), value: share)
             }
         }
     }
@@ -594,15 +594,16 @@ private struct BigPercent: View {
     var body: some View {
         let whole = Int(value.rounded())
         HStack(alignment: .firstTextBaseline, spacing: 1) {
+            // No rolling-digit transition: each frame of it rasterises the
+            // digits at another size, and CoreGraphics keeps every one of
+            // those glyph bitmaps. That was 60 MB within three refreshes.
             Text("\(whole)")
                 .font(.system(size: 28, weight: .semibold, design: .rounded).monospacedDigit())
-                .contentTransition(.numericText())
             Text("%")
                 .font(.system(size: 13, weight: .medium, design: .rounded))
                 .foregroundStyle(.secondary)
         }
         .fixedSize()
-        .animation(.snappy, value: whole)
     }
 }
 
@@ -669,7 +670,7 @@ private struct GroupRow: View {
                 .foregroundStyle(.tertiary)
                 .rotationEffect(.degrees(isExpanded ? 90 : 0))
                 .opacity(expandable ? 1 : 0)
-            Image(nsImage: IconCache.shared.icon(forPath: group.path))
+            ProcessIcon(path: group.path)
             Text(group.name)
                 .font(.system(size: 11.5, weight: .medium))
                 .lineLimit(1)
@@ -722,7 +723,7 @@ private struct ProcessRow: View {
 
     var body: some View {
         HStack(spacing: 8) {
-            Image(nsImage: IconCache.shared.icon(forPath: proc.path))
+            ProcessIcon(path: proc.path)
                 .opacity(indented ? 0.7 : 1)
             Text(proc.name)
                 .font(.system(size: 11.5))
