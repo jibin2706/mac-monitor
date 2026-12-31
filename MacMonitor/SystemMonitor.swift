@@ -83,6 +83,10 @@ final class SystemMonitor: ObservableObject {
         let timer = Timer(timeInterval: Self.refreshInterval, repeats: true) { [weak self] _ in
             Task { @MainActor in self?.timerFired() }
         }
+        // Lets the system fire this together with other timers rather than
+        // wake the CPU for it alone. Every rate is worked out from the time
+        // that actually passed, so a late tick doesn't skew anything.
+        timer.tolerance = 0.5
         RunLoop.main.add(timer, forMode: .common)
         self.timer = timer
     }
@@ -152,7 +156,20 @@ final class SystemMonitor: ObservableObject {
 
     /// Redraws the menu bar item; also called when its style setting changes.
     func updateLabel() {
+        // A change to a status item costs some 30 ms of CPU inside AppKit
+        // and SwiftUI, several times what the sampling does, so it isn't
+        // worth making for a menu bar nobody can see. The label catches up
+        // on the first tick after the screen is back.
+        guard !Self.menuBarHidden else { return }
         label.update(cpu: cpuPercentText, ram: ramPercentText, calmSymbol: calmSymbol, style: .current)
+    }
+
+    /// True while the screen is locked or the display is asleep.
+    private static var menuBarHidden: Bool {
+        if CGDisplayIsAsleep(CGMainDisplayID()) != 0 { return true }
+        // The window server only lists this key while the screen is locked.
+        let session = CGSessionCopyCurrentDictionary() as? [String: Any]
+        return session?["CGSSessionScreenIsLocked"] as? Bool == true
     }
 
     /// The gauge to show in the menu bar instead of numbers, or nil when a

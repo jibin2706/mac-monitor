@@ -48,8 +48,9 @@ definition). Click it for the details:
 - **Real app icons** on every row, resolved from the process's .app bundle
 - **Lean** — barely registers in Activity Monitor while idle. Refreshes
   every 5 s; the per-process pass runs on alternate ticks while the machine
-  is calm and every tick once something looks elevated, and the popover is
-  only updated while it is open
+  is calm and every tick once something looks elevated, the popover is
+  only updated while it is open, and the menu bar item is not redrawn
+  while the screen is locked or the display is asleep
 
 ## Reading the numbers
 
