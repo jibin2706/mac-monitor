@@ -130,6 +130,9 @@ final class ProcessSampler {
         /// As of when the pid was first seen; 0 when unknown.
         let parentPid: Int32
         let isShell: Bool
+        /// For a shim, the tool it was asked for ("node"); nil for
+        /// everything else, which runs under the name it was started by.
+        let typedName: String?
         /// Working directory, looked up only once the process turns out to
         /// be the root of a shell command; nil until then.
         var folder: String?
@@ -142,6 +145,19 @@ final class ProcessSampler {
     }
     private var identities: [Int32: Identity] = [:]
     private var appNames: [String: String] = [:]
+
+    /// Version managers' stand-ins: one executable that every tool's name
+    /// links to, which stays running as the parent of the real tool. Typing
+    /// `node` or `pnpm` starts this, so it is the command as far as the
+    /// process tree goes, and would lend every command its own name.
+    /// (Shims that hand their pid over to the tool need no entry: they are
+    /// renamed like anything else that execs.)
+    private let shims: Set<String>
+
+    /// - Parameter shims: tests name an executable that every machine has.
+    init(shims: Set<String> = ["volta-shim"]) {
+        self.shims = shims
+    }
 
     private static let shells: Set<String> = [
         "zsh", "bash", "sh", "fish", "dash", "ksh", "tcsh", "csh", "nu", "pwsh", "xonsh", "elvish",
@@ -262,7 +278,8 @@ final class ProcessSampler {
                     }
                     let folder = root.folder ?? ""
                     let place = Self.folderLabel(folder).map { " in \($0)" } ?? ""
-                    commands[rootPid] = (root.name, folder, "\(root.name)\(place) (via \(leaderName))", root.path)
+                    let name = root.typedName ?? root.name
+                    commands[rootPid] = (name, folder, "\(name)\(place) (via \(leaderName))", root.path)
                 }
                 let command = commands[rootPid]!
                 results[i].command = command.name
@@ -289,7 +306,9 @@ final class ProcessSampler {
         let parent = proc_pidinfo(pid, PROC_PIDTBSDINFO, 0, &bsd, size) == size ? Int32(bsd.pbi_ppid) : 0
         return Identity(
             name: name, path: path, bundlePath: path.enclosingApp ?? "", responsiblePid: responsible,
-            parentPid: parent, isShell: Self.shells.contains(name), folder: nil, image: nil, readable: true)
+            parentPid: parent, isShell: Self.shells.contains(name),
+            typedName: shims.contains(name) ? Self.typedName(of: pid) : nil,
+            folder: nil, image: nil, readable: true)
     }
 
     /// The pid of the command a process belongs to if it was started from a
@@ -352,8 +371,8 @@ final class ProcessSampler {
                 // Tools installed as versioned files behind a symlink resolve
                 // to a bare version number ("2.1.358"); what was actually
                 // typed ("claude") survives as argv[0].
-                if last.first?.isNumber == true, let typed = Self.argv0(of: pid)?.split(separator: "/").last {
-                    return (String(typed), path)
+                if last.first?.isNumber == true, let typed = Self.typedName(of: pid) {
+                    return (typed, path)
                 }
                 return (String(last), path)
             }
@@ -363,6 +382,12 @@ final class ProcessSampler {
             return (String(cString: nameBuf), "")
         }
         return ("pid \(pid)", "")
+    }
+
+    /// The name a process was started by, which is the link's when it was
+    /// reached through one, where the executable's path is the target's.
+    private static func typedName(of pid: Int32) -> String? {
+        argv0(of: pid)?.split(separator: "/").last.map { String($0) }
     }
 
     private static func argv0(of pid: Int32) -> String? {

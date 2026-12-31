@@ -102,7 +102,8 @@ the menu bar only: look for the gauge there, not for an icon in the Dock.
   started in VS Code's terminal is "node in my-api (via Visual Studio Code)"
   while VS Code's own language servers stay with VS Code. The same command
   run twice in one folder is one row; one typed in the home folder is named
-  without a folder
+  without a folder. A tool run through Volta goes by the name that was
+  typed (`node`, `pnpm`), not by the shim Volta starts in its place
 - Processes owned by other users (root daemons) are listed by name with a
   dash in place of stats — reading their counters needs privileges an
   unsandboxed user app doesn't have; macOS refuses to stop them for the same

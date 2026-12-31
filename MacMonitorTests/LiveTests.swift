@@ -45,6 +45,40 @@ final class ProcessSamplerTests: XCTestCase {
         XCTAssertNil(itsShell.command, "the shell itself stays with whatever started it")
     }
 
+    /// Volta runs every tool through one executable that `node`, `npm` and
+    /// the rest are links to. Here sleep is that executable.
+    func testCommandRunThroughAShimIsNamedForWhatWasTyped() throws {
+        let folder = FileManager.default.temporaryDirectory
+            .appendingPathComponent("MacMonitorTests-\(UUID().uuidString)")
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        addTeardownBlock { try? FileManager.default.removeItem(at: folder) }
+        try FileManager.default.createSymbolicLink(at: folder.appendingPathComponent("node"),
+                                                   withDestinationURL: URL(fileURLWithPath: "/bin/sleep"))
+
+        let shell = Process()
+        shell.executableURL = URL(fileURLWithPath: "/bin/sh")
+        shell.arguments = ["-c", "./node 30; true"]
+        shell.currentDirectoryURL = folder
+        try shell.run()
+        addTeardownBlock { shell.terminate() }
+
+        let run = { (sampler: ProcessSampler) in
+            sampler.sample().first { $0.name == "sleep" && $0.commandFolder.hasSuffix(folder.lastPathComponent) }
+        }
+        let knowsTheShim = ProcessSampler(shims: ["sleep"])
+        let deadline = Date().addingTimeInterval(10)
+        while run(knowsTheShim) == nil, Date() < deadline {
+            Thread.sleep(forTimeInterval: 0.2)
+        }
+        let found = try XCTUnwrap(run(knowsTheShim))
+        addTeardownBlock { _ = Stop.forceKill([found.pid]) }
+
+        XCTAssertEqual(found.name, "sleep", "the process keeps its own name")
+        XCTAssertEqual(found.command, "node")
+        XCTAssertTrue(found.groupName.hasPrefix("node in \(folder.lastPathComponent) (via "), found.groupName)
+        XCTAssertEqual(run(ProcessSampler())?.command, "sleep", "to a sampler that takes it for an ordinary program")
+    }
+
     /// A wrapper script that hands over to the program it wraps keeps its
     /// pid, so the name remembered for that pid has to follow.
     func testRenamesAProcessThatExecsAnotherProgram() throws {
