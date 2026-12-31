@@ -216,6 +216,42 @@ final class TriggerTests: XCTestCase {
     }
 }
 
+final class OtherUsersTests: XCTestCase {
+    private let output = """
+            1  22:06.08  25888
+          616 297:40.44 137952
+         1156   1:02:03.50   5520
+        garbage line
+           77   0:00.26
+
+        """
+
+    func testReadsWhatPSPrints() {
+        let read = OtherUsersSampler.parse(output)
+
+        XCTAssertEqual(read.count, 3, "lines that aren't three fields are skipped")
+        XCTAssertEqual(read[1], .init(cpuSeconds: 22 * 60 + 6.08, memory: 25888 * 1024))
+        XCTAssertEqual(read[616]?.cpuSeconds ?? 0, 297 * 60 + 40.44, accuracy: 0.001)
+        XCTAssertEqual(read[1156]?.cpuSeconds, 3723.5, "hours:minutes:seconds")
+    }
+
+    func testCPUIsAShareOfTheWholeMachineOverTheTimeBetweenReadings() {
+        let second: UInt64 = 1_000_000_000
+        let before = OtherUsersSampler.Reading(uptimeNs: 100 * second, processes: OtherUsersSampler.parse(output))
+        let after = OtherUsersSampler.Reading(uptimeNs: 110 * second, processes: [
+            1: .init(cpuSeconds: 22 * 60 + 6.08, memory: 1),
+            616: .init(cpuSeconds: 297 * 60 + 44.44, memory: 1),
+            900: .init(cpuSeconds: 5, memory: 1),
+        ])
+
+        XCTAssertEqual(after.cpu(of: 1, since: before, cores: 8), 0)
+        XCTAssertEqual(after.cpu(of: 616, since: before, cores: 8) ?? 0, 5, accuracy: 0.001,
+                       "4 s of CPU in 10 s is 40% of a core, 5% of eight")
+        XCTAssertNil(after.cpu(of: 900, since: before, cores: 8), "started in between")
+        XCTAssertNil(before.cpu(of: 616, since: after, cores: 8), "readings the wrong way round")
+    }
+}
+
 final class FormattingTests: XCTestCase {
     func testRates() {
         XCTAssertEqual(SystemMonitor.rate(500), "0")

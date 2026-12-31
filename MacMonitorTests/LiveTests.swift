@@ -68,6 +68,34 @@ final class ProcessSamplerTests: XCTestCase {
     }
 }
 
+final class OtherUsersLiveTests: XCTestCase {
+    /// launchd is root's, so the sampler can't read it, and `ps` can.
+    func testFillsInAProcessOnlyPSCanRead() throws {
+        try XCTSkipIf(getuid() == 0, "root can read everything itself")
+        let sampler = ProcessSampler()
+        let otherUsers = OtherUsersSampler()
+        let launchd = { (samples: [ProcessSample]) in samples.first { $0.pid == 1 } }
+
+        var samples = sampler.sample()
+        XCTAssertEqual(launchd(samples)?.measured, false)
+        XCTAssertEqual(otherUsers.fill(&samples), 0, "nothing to measure from yet")
+        XCTAssertEqual(launchd(samples)?.measured, false)
+
+        Thread.sleep(forTimeInterval: 0.5)
+        samples = sampler.sample()
+        let unread = Set(samples.filter { !$0.measured }.map(\.pid))
+        let named = otherUsers.fill(&samples)
+
+        let filled = try XCTUnwrap(launchd(samples))
+        XCTAssertTrue(filled.measured)
+        XCTAssertGreaterThan(filled.memory, 1 << 20)
+        let nowRead = samples.filter { unread.contains($0.pid) && $0.measured }
+        XCTAssertGreaterThan(nowRead.count, 20, "the other daemons came with it")
+        XCTAssertEqual(named, nowRead.reduce(0) { $0 + $1.cpu }, accuracy: 0.0001,
+                       "what it returns is the CPU it has just put names to")
+    }
+}
+
 @MainActor
 final class StopTests: XCTestCase {
     private func sleeper() throws -> Process {

@@ -172,9 +172,9 @@ struct HistoryView: View {
                                c.diskRate >= 102_400 ? SystemMonitor.rate(c.diskRate) : "")
                     Divider().opacity(0.4)
                 }
-                if entry.unattributedCPU >= 5 {
+                if entry.unattributedCPU >= SystemMonitor.unattributedWorthShowing {
                     culpritRow("Kernel and root daemons", String(format: "%.1f%%", entry.unattributedCPU), "", "")
-                        .help("CPU that no readable process accounts for: the kernel and other users' processes, such as mds_stores or backupd.")
+                        .help("CPU that no process listed here accounts for: the kernel, and other users' processes (such as mds_stores or backupd) that haven't been measured yet.")
                 }
             }
         }
@@ -262,7 +262,7 @@ struct IncidentsView: View {
             c.cpu >= 1 ? String(format: "%@ %.0f%%", c.name, c.cpu)
                        : "\(c.name) \(SystemMonitor.compactBytes(c.memory))"
         }
-        if incident.unattributedCPU >= 5 {
+        if incident.unattributedCPU >= SystemMonitor.unattributedWorthShowing {
             parts.append(String(format: "kernel and root daemons %.0f%%", incident.unattributedCPU))
         }
         return parts.isEmpty ? "No single app stood out" : parts.joined(separator: "  ·  ")

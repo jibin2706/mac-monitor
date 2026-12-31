@@ -38,7 +38,7 @@ enum Main {
                              SystemMonitor.compactBytes(c.memory),
                              c.diskRate >= 1_048_576 ? "  disk \(SystemMonitor.rate(c.diskRate))" : ""))
             }
-            if incident.unattributedCPU >= 5 {
+            if incident.unattributedCPU >= SystemMonitor.unattributedWorthShowing {
                 print(String(format: "    %@ %5.1f%% CPU",
                              column("(kernel and root daemons)", 44), incident.unattributedCPU))
             }
@@ -82,9 +82,11 @@ enum Main {
     private static func runTextSample() {
         let stats = SystemStats()
         let sampler = ProcessSampler()
+        let otherUsers = OtherUsersSampler()
         _ = stats.cpu()
         _ = stats.health()
-        _ = sampler.sample()
+        var baseline = sampler.sample()
+        _ = otherUsers.fill(&baseline)
         Thread.sleep(forTimeInterval: 2)
 
         let mem = stats.memory()
@@ -100,9 +102,17 @@ enum Main {
               "write \(SystemMonitor.rate(health.diskWriteRate))")
 
         let started = DispatchTime.now().uptimeNanoseconds
-        let procs = sampler.sample().sorted { $0.cpu > $1.cpu }
-        let sampleMs = Double(DispatchTime.now().uptimeNanoseconds - started) / 1e6
-        print(String(format: "\n%d processes (sampled in %.1f ms); top 15 by CPU:", procs.count, sampleMs))
+        var procs = sampler.sample()
+        let sampled = DispatchTime.now().uptimeNanoseconds
+        let own = procs.reduce(0) { $0 + $1.cpu }
+        // The monitor only asks ps while the load it can't name is high; here it always does.
+        let others = otherUsers.fill(&procs)
+        let asked = DispatchTime.now().uptimeNanoseconds
+        procs.sort { $0.cpu > $1.cpu }
+        print(String(format: "\n%d processes (sampled in %.1f ms, other users' through ps in %.1f ms); top 15 by CPU:",
+                     procs.count, Double(sampled - started) / 1e6, Double(asked - sampled) / 1e6))
+        print(String(format: "  yours %.1f%%, other users' %.1f%%, kernel and unmeasured %.1f%%",
+                     own, others, max(0, cpu.total - own - others)))
         for p in procs.prefix(15) {
             print(String(format: "%6d  %@ %6.1f%%  %@", p.pid,
                          column(p.name, 32), p.cpu,

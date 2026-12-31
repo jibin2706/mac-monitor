@@ -11,15 +11,16 @@ struct ProcessSample: Identifiable {
     let path: String
     /// Percent of total machine CPU over the sample interval (100 = all cores
     /// busy), so process figures sum to the same scale as the header gauge.
-    let cpu: Double
+    var cpu: Double
     /// Physical footprint in bytes (the number Activity Monitor's Memory column shows).
-    let memory: UInt64
+    var memory: UInt64
     /// Bytes read from plus written to disk per second over the sample interval.
     let diskRate: Double
     /// False when the counters couldn't be read (another user's process,
     /// such as a root daemon). The three figures above are then zero for
-    /// want of a number, not because the process is idle.
-    let measured: Bool
+    /// want of a number, not because the process is idle. `OtherUsersSampler`
+    /// can fill in the first two, and sets this when it does.
+    var measured: Bool
 
     /// Set for something run from a shell (a dev server, a build, a script):
     /// the name of the command, which gets its own group instead of

@@ -103,9 +103,15 @@ the menu bar only: look for the gauge there, not for an icon in the Dock.
 - Processes owned by other users (root daemons) are listed by name with a
   dash in place of stats — reading their counters needs privileges an
   unsandboxed user app doesn't have; macOS refuses to stop them for the same
-  reason, and the popover says so. Their combined load still shows up, as
-  "Kernel and root daemons" in the history and the slowdown log: machine CPU
-  minus everything that could be read
+  reason, and the popover says so. Their combined load shows up as "Kernel
+  and root daemons" in the history and the slowdown log: machine CPU minus
+  everything that could be read. Once that passes 10%, MacMonitor asks `ps`,
+  which is allowed to read them, and they get figures and a place in the
+  history and the log like everything else (`mds_stores`, `backupd`,
+  `WindowServer`); what is left under "Kernel and root daemons" is then
+  mostly the kernel. Their memory is resident size, the nearest `ps` has to
+  a footprint. A run of `ps` costs about as much CPU as a whole sample, so
+  a calm machine is never asked
 
 ## Build & run
 
@@ -131,7 +137,8 @@ dist/MacMonitor.app/Contents/MacOS/MacMonitor --sample
 ```
 
 prints one 2-second sample (CPU, memory breakdown, top processes and app
-groups) to the terminal for comparison against `top` / `vm_stat`.
+groups, other users' processes included) to the terminal for comparison
+against `top` / `vm_stat`.
 
 ```sh
 dist/MacMonitor.app/Contents/MacOS/MacMonitor --snapshot popover.png
@@ -143,4 +150,5 @@ needed. Add `--pane history` or `--pane slowdowns` for the other tabs and
 
 No dependencies; talks straight to the Mach host APIs (`host_statistics64`,
 `host_statistics`), libproc (`proc_pid_rusage`, `proc_pidinfo`), `sysctl`
-(memory pressure, swap) and IOKit (disk counters).
+(memory pressure, swap) and IOKit (disk counters), and runs `ps` for the
+processes only root may read.

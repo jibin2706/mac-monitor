@@ -66,6 +66,14 @@ final class SystemMonitor: ObservableObject {
 
     private let stats = SystemStats()
     private let sampler = ProcessSampler()
+    private let otherUsers = OtherUsersSampler()
+    /// Percent of machine CPU that no readable process accounts for, from
+    /// which the history and the slowdown log give it a line.
+    nonisolated static let unattributedWorthShowing = 5.0
+    /// And from which it is worth a `ps` to find out whose it is. Around
+    /// twice what the kernel and a thousand idle daemons come to, so that
+    /// a calm machine is never asked.
+    nonisolated static let unattributedWorthNaming = 10.0
     private var timer: Timer?
     private var tick = 0
 
@@ -149,11 +157,15 @@ final class SystemMonitor: ObservableObject {
         if sampleProcesses ?? (popoverVisible || isElevated || tick % 2 == 0) {
             lastSamples = sampler.sample()
             lastSampleTime = Date()
-            lastCulprits = Culprit.top(of: ProcessGroup.grouping(lastSamples))
-            runaways = runawayDetector.update(with: lastSamples, at: lastSampleTime)
             let machineCPU = cpuSinceSample.reduce(0, +) / Double(cpuSinceSample.count)
             cpuSinceSample.removeAll(keepingCapacity: true)
-            lastUnattributedCPU = max(0, machineCPU - lastSamples.reduce(0) { $0 + $1.cpu })
+            var unattributed = machineCPU - lastSamples.reduce(0) { $0 + $1.cpu }
+            if unattributed >= Self.unattributedWorthNaming {
+                unattributed -= otherUsers.fill(&lastSamples)
+            }
+            lastUnattributedCPU = max(0, unattributed)
+            lastCulprits = Culprit.top(of: ProcessGroup.grouping(lastSamples))
+            runaways = runawayDetector.update(with: lastSamples, at: lastSampleTime)
         }
         if popoverVisible {
             processes = lastSamples

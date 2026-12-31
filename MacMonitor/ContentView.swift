@@ -555,7 +555,7 @@ private struct UsageColumns: View {
                 Text("—").frame(width: 76, alignment: .trailing)
             }
             .foregroundStyle(.tertiary)
-            .help("Owned by another user (usually a system daemon), so macOS won't let MacMonitor read its usage.")
+            .help("Owned by another user (usually a system daemon), so MacMonitor can't read its usage itself. It asks ps, but only while such processes and the kernel use \(Int(SystemMonitor.unattributedWorthNaming))% of the CPU or more between them.")
         }
     }
 }
