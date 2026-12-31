@@ -43,8 +43,9 @@ definition). Click it for the details:
   flat per-process view
 - **Sort by CPU or Memory, filter by name**
 - **Kill from the list** — hover a row and click its **…** button, or
-  right-click it: Quit (SIGTERM) or Force Kill (SIGKILL); on a group row it
-  targets the whole app
+  right-click it: Quit or Force Kill (SIGKILL); on a group row it targets
+  the whole app. Quit asks an app the way ⌘Q does, so it can still offer to
+  save what is open; anything without a Dock icon gets SIGTERM
 - **Real app icons** on every row, resolved from the process's .app bundle
 - **Lean** — barely registers in Activity Monitor while idle. Refreshes
   every 5 s; the per-process pass runs on alternate ticks while the machine
@@ -93,10 +94,10 @@ the menu bar only: look for the gauge there, not for an icon in the Dock.
   with VS Code
 - Processes owned by other users (root daemons) are listed by name with a
   dash in place of stats — reading their counters needs privileges an
-  unsandboxed user app doesn't have; killing them fails silently for the same
-  reason. Their combined load still shows up, as "Kernel and root daemons" in
-  the history and the slowdown log: machine CPU minus everything that could
-  be read
+  unsandboxed user app doesn't have; macOS refuses to stop them for the same
+  reason, and the popover says so. Their combined load still shows up, as
+  "Kernel and root daemons" in the history and the slowdown log: machine CPU
+  minus everything that could be read
 
 ## Build & run
 

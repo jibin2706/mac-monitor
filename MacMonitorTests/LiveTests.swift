@@ -37,6 +37,47 @@ final class ProcessSamplerTests: XCTestCase {
 }
 
 @MainActor
+final class StopTests: XCTestCase {
+    private func sleeper() throws -> Process {
+        let process = Process()
+        process.executableURL = URL(fileURLWithPath: "/bin/sleep")
+        process.arguments = ["30"]
+        try process.run()
+        addTeardownBlock { process.terminate() }
+        return process
+    }
+
+    func testQuitAsksAPlainProcessWithSIGTERM() throws {
+        let process = try sleeper()
+        XCTAssertEqual(Stop.quit([process.processIdentifier]), 0)
+        process.waitUntilExit()
+
+        XCTAssertEqual(process.terminationReason, .uncaughtSignal)
+        XCTAssertEqual(process.terminationStatus, SIGTERM)
+    }
+
+    func testForceKillSendsSIGKILL() throws {
+        let process = try sleeper()
+        XCTAssertEqual(Stop.forceKill([process.processIdentifier]), 0)
+        process.waitUntilExit()
+
+        XCTAssertEqual(process.terminationStatus, SIGKILL)
+    }
+
+    /// Signal 0 only checks whether sending would be allowed.
+    func testOnlyARefusalCountsAsFailure() throws {
+        try XCTSkipIf(getuid() == 0, "root is refused nothing")
+        XCTAssertFalse(Stop.send(0, to: 1), "launchd belongs to root")
+
+        let gone = Process()
+        gone.executableURL = URL(fileURLWithPath: "/usr/bin/true")
+        try gone.run()
+        gone.waitUntilExit()
+        XCTAssertTrue(Stop.send(0, to: gone.processIdentifier), "already exited is not a refusal")
+    }
+}
+
+@MainActor
 final class MenuBarLabelTests: XCTestCase {
     /// A status item that changes width shoves every item beside it along.
     func testLabelKeepsItsWidthBetweenOneAndTwoDigits() {

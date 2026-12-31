@@ -19,16 +19,15 @@ enum Pane: String, CaseIterable {
     }
 }
 
-@MainActor
-func kill(pids: [Int32], signal: Int32, thenRefresh monitor: SystemMonitor) {
-    for pid in pids {
-        _ = Darwin.kill(pid, signal)  // fails silently (EPERM) for other users' processes
-    }
-    // Give the process a moment to exit before resampling.
-    DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) {
-        monitor.refresh()
-    }
+/// A sentence shown in the footer for a few seconds, when something the
+/// user asked for didn't happen.
+struct Notice: Equatable {
+    let text: String
+    let id = UUID()
 }
+
+/// What a row asks for when Quit or Force Kill is chosen on it.
+typealias StopAction = (_ pids: [Int32], _ name: String, _ force: Bool) -> Void
 
 struct ContentView: View {
     @ObservedObject var monitor: SystemMonitor
@@ -36,6 +35,7 @@ struct ContentView: View {
     @State private var sortBy: SortKey = .cpu
     @State private var filter = ""
     @State private var expanded: Set<GroupKey> = []
+    @State private var notice: Notice?
     @FocusState private var filterFocused: Bool
     @Namespace private var tabNamespace
     @AppStorage("groupByApp") private var groupByApp = true
@@ -70,6 +70,19 @@ struct ContentView: View {
             var group = group
             group.members = sortMembers(group.members)
             return group
+        }
+    }
+
+    private func stop(_ pids: [Int32], _ name: String, force: Bool) {
+        let refused = force ? Stop.forceKill(pids) : Stop.quit(pids)
+        if refused == pids.count {
+            notice = Notice(text: "Can't stop \(name): it runs as another user")
+        } else if refused > 0 {
+            notice = Notice(text: "Part of \(name) runs as another user and was left running")
+        }
+        // Give the process a moment to exit before resampling.
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) {
+            monitor.refresh()
         }
     }
 
@@ -402,7 +415,7 @@ struct ContentView: View {
                         highlight: sortBy,
                         share: share(group.cpu, group.memory),
                         isExpanded: expanded.contains(group.key),
-                        monitor: monitor,
+                        stop: stop,
                         toggle: {
                             if expanded.contains(group.key) {
                                 expanded.remove(group.key)
@@ -412,14 +425,14 @@ struct ContentView: View {
                         })
                     if expanded.contains(group.key), group.members.count > 1 {
                         ForEach(group.members) { proc in
-                            ProcessRow(proc: proc, highlight: sortBy, share: 0, indented: true, monitor: monitor)
+                            ProcessRow(proc: proc, highlight: sortBy, share: 0, indented: true, stop: stop)
                         }
                     }
                     Divider().opacity(0.4)
                 }
                 ForEach(flat) { proc in
                     ProcessRow(proc: proc, highlight: sortBy, share: share(proc.cpu, proc.memory),
-                               indented: false, monitor: monitor)
+                               indented: false, stop: stop)
                     Divider().opacity(0.4)
                 }
             }
@@ -428,7 +441,22 @@ struct ContentView: View {
 
     private var footer: some View {
         HStack {
-            if monitor.incidents.isOngoing {
+            if let notice {
+                HStack(spacing: 4) {
+                    Image(systemName: "hand.raised.fill")
+                        .foregroundStyle(.orange)
+                    Text(notice.text)
+                        .foregroundStyle(.secondary)
+                        .lineLimit(1)
+                        .truncationMode(.middle)
+                }
+                .font(.system(size: 10))
+                .help(notice.text)
+                .task(id: notice.id) {
+                    try? await Task.sleep(for: .seconds(6))
+                    if !Task.isCancelled { self.notice = nil }
+                }
+            } else if monitor.incidents.isOngoing {
                 Button { pane = .history } label: {
                     HStack(spacing: 4) {
                         Image(systemName: "exclamationmark.triangle.fill")
@@ -656,7 +684,7 @@ private struct GroupRow: View {
     let highlight: SortKey
     let share: Double
     let isExpanded: Bool
-    let monitor: SystemMonitor
+    let stop: StopAction
     let toggle: () -> Void
 
     @State private var hovering = false
@@ -704,10 +732,10 @@ private struct GroupRow: View {
             // An app quits cleanly when its main process is asked to; a
             // shell command has no such leader, so ask every member.
             let pids = group.key.command == nil ? [group.key.responsiblePid] : group.members.map(\.pid)
-            kill(pids: pids, signal: SIGTERM, thenRefresh: monitor)
+            stop(pids, group.name, false)
         }
         Button(expandable ? "Force Kill All (\(group.members.count) processes)" : "Force Kill", role: .destructive) {
-            kill(pids: group.members.map(\.pid), signal: SIGKILL, thenRefresh: monitor)
+            stop(group.members.map(\.pid), group.name, true)
         }
     }
 }
@@ -717,7 +745,7 @@ private struct ProcessRow: View {
     let highlight: SortKey
     let share: Double
     let indented: Bool
-    let monitor: SystemMonitor
+    let stop: StopAction
 
     @State private var hovering = false
 
@@ -752,10 +780,10 @@ private struct ProcessRow: View {
     @ViewBuilder
     private var actions: some View {
         Button("Quit \(proc.name)") {
-            kill(pids: [proc.pid], signal: SIGTERM, thenRefresh: monitor)
+            stop([proc.pid], proc.name, false)
         }
         Button("Force Kill", role: .destructive) {
-            kill(pids: [proc.pid], signal: SIGKILL, thenRefresh: monitor)
+            stop([proc.pid], proc.name, true)
         }
     }
 }
