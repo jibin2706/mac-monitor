@@ -152,8 +152,9 @@ dist/MacMonitor.app/Contents/MacOS/MacMonitor --snapshot popover.png
 ```
 
 renders the popover offscreen to a PNG, with no Screen Recording permission
-needed. Add `--pane history` or `--pane slowdowns` for the other tabs and
-`--wait 60` to let history accumulate first.
+needed. Add `--pane history` or `--pane slowdowns` for the other tabs,
+`--wait 60` to let history accumulate first, and `--appearance dark` or
+`light` to not depend on which the system is in at the time.
 
 No dependencies; talks straight to the Mach host APIs (`host_statistics64`,
 `host_statistics`), libproc (`proc_pid_rusage`, `proc_pidinfo`), `sysctl`

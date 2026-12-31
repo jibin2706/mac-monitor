@@ -55,6 +55,13 @@ enum Main {
         func option(_ name: String) -> String? {
             args.firstIndex(of: name).flatMap { $0 + 1 < args.count ? args[$0 + 1] : nil }
         }
+        // The system's appearance unless told otherwise, so that redoing a
+        // screenshot doesn't depend on the time of day it is done at.
+        switch option("--appearance") {
+        case "dark": NSApp.appearance = NSAppearance(named: .darkAqua)
+        case "light": NSApp.appearance = NSAppearance(named: .aqua)
+        default: break
+        }
         let pane = Pane.allCases.first { "\($0)" == option("--pane") } ?? .now
         // Default is long enough for one timer tick, so rates have a baseline.
         let wait = option("--wait").flatMap(Double.init) ?? 6
